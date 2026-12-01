@@ -59,6 +59,12 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
     private string _volumeFeedbackText = string.Empty;
     private System.Threading.Timer? _speedFeedbackTimer;
     private System.Threading.Timer? _volumeFeedbackTimer;
+    public static readonly TimeSpan HudInactivityTimeout = TimeSpan.FromMilliseconds(1000);
+    private readonly IHudInactivityTimer _hudInactivityTimer;
+    private readonly object _hudTimerLock = new();
+    private long _hudActivityGeneration;
+    private bool _isInteractingWithControls;
+    private bool _disposed;
     private bool _isControlsVisible = true;
     private bool _isAudioMenuOpen;
     private bool _isSubtitleMenuOpen;
@@ -76,6 +82,7 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
     private bool _isKeyboardShortcutsOpen;
 
     public bool IsDraggingSlider => _isDraggingSlider;
+    public bool IsInteractingWithControls => _isInteractingWithControls;
     public bool IsUpdatingFromPlayer => _isUpdatingFromPlayer;
 
     // Info card metadata
@@ -267,11 +274,15 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         get => _isAudioMenuOpen;
         set
         {
-            if (SetProperty(ref _isAudioMenuOpen, value) && value)
+            if (SetProperty(ref _isAudioMenuOpen, value))
             {
-                IsSubtitleMenuOpen = false;
-                IsInfoOpen = false;
-                IsControlsVisible = true;
+                if (value)
+                {
+                    IsSubtitleMenuOpen = false;
+                    IsInfoOpen = false;
+                }
+
+                TriggerInteraction();
             }
         }
     }
@@ -281,11 +292,15 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         get => _isSubtitleMenuOpen;
         set
         {
-            if (SetProperty(ref _isSubtitleMenuOpen, value) && value)
+            if (SetProperty(ref _isSubtitleMenuOpen, value))
             {
-                IsAudioMenuOpen = false;
-                IsInfoOpen = false;
-                IsControlsVisible = true;
+                if (value)
+                {
+                    IsAudioMenuOpen = false;
+                    IsInfoOpen = false;
+                }
+
+                TriggerInteraction();
             }
         }
     }
@@ -295,11 +310,15 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         get => _isInfoOpen;
         set
         {
-            if (SetProperty(ref _isInfoOpen, value) && value)
+            if (SetProperty(ref _isInfoOpen, value))
             {
-                IsAudioMenuOpen = false;
-                IsSubtitleMenuOpen = false;
-                IsControlsVisible = true;
+                if (value)
+                {
+                    IsAudioMenuOpen = false;
+                    IsSubtitleMenuOpen = false;
+                }
+
+                TriggerInteraction();
             }
         }
     }
@@ -468,7 +487,8 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         IEpisodeRepository? episodeRepository = null,
         ISeriesRepository? seriesRepository = null,
         ISeasonRepository? seasonRepository = null,
-        ISubtitleSettingsService? subtitleSettingsService = null)
+        ISubtitleSettingsService? subtitleSettingsService = null,
+        IHudInactivityTimer? hudInactivityTimer = null)
     {
         _playerService = playerService ?? throw new ArgumentNullException(nameof(playerService));
         _movieRepository = movieRepository ?? throw new ArgumentNullException(nameof(movieRepository));
@@ -482,6 +502,9 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         _filePickerService = filePickerService;
         _subtitleSettingsService = subtitleSettingsService;
         _subtitleSettings = _subtitleSettingsService?.GetSettings() ?? _playerService.CurrentSubtitleSettings ?? new SubtitleSettings();
+        _hudInactivityTimer = hudInactivityTimer ?? new SingleShotHudInactivityTimer();
+        _hudInactivityTimer.Interval = HudInactivityTimeout;
+        _hudInactivityTimer.Elapsed += OnHudInactivityTimerElapsed;
 
         PlayPauseCommand = new RelayCommand(OnPlayPause);
         SeekForwardCommand = new RelayCommand(() => SeekRelative(10000));
@@ -575,6 +598,7 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         {
             HasError = true;
             ErrorMessage = $"Local media file could not be found:\n{_filePath}";
+            StopHudInactivityTimer();
             _logger.LogWarning("Playback failed: file does not exist: {Path}", _filePath);
             return;
         }
@@ -607,6 +631,11 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         {
             HasError = true;
             ErrorMessage = "LibVLC was unable to open or decode this video file.";
+            StopHudInactivityTimer();
+        }
+        else
+        {
+            TriggerInteraction();
         }
     }
 
@@ -713,6 +742,7 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
     public void OnPlayPause()
     {
         _playerService.TogglePlayPause();
+        TriggerInteraction();
     }
 
     public void BeginSeek()
@@ -795,15 +825,8 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         Volume = _playerService.Volume;
         IsMuted = _playerService.IsMuted;
         OnPropertyChanged(nameof(VolumePercentDisplay));
-
-        if (!IsControlsVisible)
-        {
-            ShowVolumeFeedback($"{Volume}%");
-        }
-        else
-        {
-            IsVolumeFeedbackVisible = false;
-        }
+        TriggerInteraction();
+        IsVolumeFeedbackVisible = false;
     }
 
     public void ShowVolumeFeedback(string text)
@@ -1028,9 +1051,96 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         TriggerInteraction();
     }
 
+    public void BeginControlInteraction()
+    {
+        _isInteractingWithControls = true;
+        TriggerInteraction();
+    }
+
+    public void EndControlInteraction()
+    {
+        _isInteractingWithControls = false;
+        TriggerInteraction();
+    }
+
     public void TriggerInteraction()
     {
-        IsControlsVisible = true;
+        lock (_hudTimerLock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _hudActivityGeneration++;
+            _hudInactivityTimer.Interval = HudInactivityTimeout;
+            _hudInactivityTimer.StartOrReset();
+        }
+
+        RunOnUi(() =>
+        {
+            if (!_disposed)
+            {
+                IsControlsVisible = true;
+            }
+        });
+    }
+
+    public void StopHudInactivityTimer()
+    {
+        lock (_hudTimerLock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _hudActivityGeneration++;
+            _isInteractingWithControls = false;
+            _hudInactivityTimer.Stop();
+        }
+    }
+
+    private bool CanAutoHideHud()
+    {
+        return !HasError &&
+               !IsAudioMenuOpen &&
+               !IsSubtitleMenuOpen &&
+               !IsInfoOpen &&
+               !IsDraggingSlider &&
+               !_isInteractingWithControls;
+    }
+
+    private void OnHudInactivityTimerElapsed(object? sender, EventArgs e)
+    {
+        long elapsedGeneration;
+        lock (_hudTimerLock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            elapsedGeneration = _hudActivityGeneration;
+        }
+
+        RunOnUi(() => TryAutoHideHud(elapsedGeneration));
+    }
+
+    private void TryAutoHideHud(long elapsedGeneration)
+    {
+        lock (_hudTimerLock)
+        {
+            if (_disposed || elapsedGeneration != _hudActivityGeneration)
+            {
+                return;
+            }
+        }
+
+        if (CanAutoHideHud())
+        {
+            IsControlsVisible = false;
+        }
     }
 
     public async Task StopPlaybackAsync()
@@ -1046,6 +1156,8 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         }
         finally
         {
+            _isDraggingSlider = false;
+            StopHudInactivityTimer();
             _playerService.Stop();
             if (IsFullscreen)
             {
@@ -1211,6 +1323,7 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
             HasError = true;
             ErrorMessage = message;
             IsPlaying = false;
+            StopHudInactivityTimer();
             IsControlsVisible = true;
         });
     }
@@ -1275,7 +1388,7 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
             else
             {
                 IsPlaying = false;
-                IsControlsVisible = true;
+                TriggerInteraction();
             }
         });
     }
@@ -1298,14 +1411,8 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         _playerService.SetPlaybackRate(rate);
         PlaybackRate = rate;
         ShowSpeedHud($"{rate:0.0}x");
-        if (!IsControlsVisible)
-        {
-            ShowSpeedFeedback($"{rate:0.0}x");
-        }
-        else
-        {
-            IsSpeedFeedbackVisible = false;
-        }
+        TriggerInteraction();
+        IsSpeedFeedbackVisible = false;
     }
 
     public void ShowSpeedFeedback(string text)
@@ -1362,6 +1469,20 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        lock (_hudTimerLock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            _hudActivityGeneration++;
+            _hudInactivityTimer.Elapsed -= OnHudInactivityTimerElapsed;
+            _hudInactivityTimer.Stop();
+            _hudInactivityTimer.Dispose();
+        }
+
         UnhookPlayerEvents();
         _playerService.Stop();
         _volumeFeedbackTimer?.Dispose();

@@ -17,10 +17,10 @@ namespace MovieTime.App.Views;
 /// </summary>
 public sealed partial class PlayerView : UserControl
 {
-    private readonly DispatcherTimer _inactivityTimer;
     private readonly DispatcherTimer _subtitleMenuCloseTimer;
-    private bool _isPointerOverHud;
     private bool _isUserDraggingSlider;
+    private bool _isUserDraggingVolumeSlider;
+    private Windows.Foundation.Point? _lastMousePointerPosition;
     private readonly System.Collections.Generic.Dictionary<uint, Windows.Foundation.Point> _touchPoints = new();
     private readonly System.Collections.Generic.Dictionary<uint, Windows.Foundation.Point> _touchInitialPoints = new();
     private long _lastSeekGestureTime;
@@ -42,12 +42,6 @@ public sealed partial class PlayerView : UserControl
     {
         this.InitializeComponent();
 
-        _inactivityTimer = new DispatcherTimer
-        {
-            Interval = TimeSpan.FromSeconds(3.0)
-        };
-        _inactivityTimer.Tick += OnInactivityTimerTick;
-
         _subtitleMenuCloseTimer = new DispatcherTimer
         {
             Interval = TimeSpan.FromMilliseconds(650)
@@ -56,12 +50,53 @@ public sealed partial class PlayerView : UserControl
 
         this.Loaded += OnLoaded;
         this.Unloaded += OnUnloaded;
-        this.PointerMoved += OnPointerMoved;
-        this.PointerPressed += OnPointerPressed;
-        this.PointerReleased += OnPointerReleased;
-        this.PointerCanceled += OnPointerCanceled;
-        this.PointerCaptureLost += OnPointerCaptureLost;
         this.KeyDown += OnKeyDown;
+        this.RegisterPropertyChangedCallback(VisibilityProperty, OnVisibilityChanged);
+
+        // Observe pointer activity even when child Buttons or Sliders mark events handled
+        this.AddHandler(
+            UIElement.PointerMovedEvent,
+            new PointerEventHandler(OnPointerMoved),
+            handledEventsToo: true);
+        this.AddHandler(
+            UIElement.PointerPressedEvent,
+            new PointerEventHandler(OnPointerPressed),
+            handledEventsToo: true);
+        this.AddHandler(
+            UIElement.PointerCanceledEvent,
+            new PointerEventHandler(OnPointerCanceled),
+            handledEventsToo: true);
+        this.AddHandler(
+            UIElement.PointerReleasedEvent,
+            new PointerEventHandler(OnPointerReleased),
+            handledEventsToo: true);
+        this.AddHandler(
+            UIElement.PointerCaptureLostEvent,
+            new PointerEventHandler(OnPointerCaptureLost),
+            handledEventsToo: true);
+        this.AddHandler(
+            UIElement.PointerWheelChangedEvent,
+            new PointerEventHandler(OnPointerWheelChanged),
+            handledEventsToo: true);
+
+        // Register volume slider pointer handlers with handledEventsToo: true
+        // so dragging or holding the volume thumb never causes premature HUD hiding
+        VolumeSlider.AddHandler(
+            UIElement.PointerPressedEvent,
+            new PointerEventHandler(OnVolumeSliderPointerPressed),
+            handledEventsToo: true);
+        VolumeSlider.AddHandler(
+            UIElement.PointerMovedEvent,
+            new PointerEventHandler(OnVolumeSliderPointerMoved),
+            handledEventsToo: true);
+        VolumeSlider.AddHandler(
+            UIElement.PointerReleasedEvent,
+            new PointerEventHandler(OnVolumeSliderPointerReleased),
+            handledEventsToo: true);
+        VolumeSlider.AddHandler(
+            UIElement.PointerCaptureLostEvent,
+            new PointerEventHandler(OnVolumeSliderPointerCaptureLost),
+            handledEventsToo: true);
 
         // Register timeline pointer handlers with handledEventsToo: true
         // This ensures scrubbing and clicking are reliably captured even when internal Slider parts handle events
@@ -96,7 +131,10 @@ public sealed partial class PlayerView : UserControl
         if (d is PlayerView view)
         {
             view.DataContext = e.NewValue;
-            view.ResetInactivityTimer();
+            if (view.Visibility == Visibility.Visible)
+            {
+                view.ResetInactivityTimer();
+            }
         }
     }
 
@@ -230,6 +268,7 @@ public sealed partial class PlayerView : UserControl
         if (this.Visibility == Visibility.Visible)
         {
             EnsureVideoSurfaceAttached();
+            _lastMousePointerPosition = null;
             ResetInactivityTimer();
             this.Focus(FocusState.Programmatic);
         }
@@ -237,8 +276,28 @@ public sealed partial class PlayerView : UserControl
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
-        _inactivityTimer.Stop();
+        _isUserDraggingSlider = false;
+        _isUserDraggingVolumeSlider = false;
+        _lastMousePointerPosition = null;
+        ViewModel?.StopHudInactivityTimer();
         _subtitleMenuCloseTimer.Stop();
+    }
+
+    private void OnVisibilityChanged(DependencyObject sender, DependencyProperty dp)
+    {
+        if (this.Visibility == Visibility.Visible)
+        {
+            _lastMousePointerPosition = null;
+            ResetInactivityTimer();
+        }
+        else
+        {
+            _isUserDraggingSlider = false;
+            _isUserDraggingVolumeSlider = false;
+            _lastMousePointerPosition = null;
+            ViewModel?.StopHudInactivityTimer();
+            _subtitleMenuCloseTimer.Stop();
+        }
     }
 
     /// <summary>
@@ -259,14 +318,17 @@ public sealed partial class PlayerView : UserControl
 
     private void OnHudPointerEntered(object sender, PointerRoutedEventArgs e)
     {
-        _isPointerOverHud = true;
-        ResetInactivityTimer();
+        if (e.Pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Touch &&
+            ViewModel?.IsControlsVisible == true)
+        {
+            ResetInactivityTimer();
+        }
     }
 
     private void OnHudPointerExited(object sender, PointerRoutedEventArgs e)
     {
-        _isPointerOverHud = false;
-        ResetInactivityTimer();
+        // Do not re-show controls on PointerExited so auto-hiding the HUD
+        // cannot trigger a collapse-induced PointerExited flicker loop.
     }
 
     private void OnSubtitleMenuPointerEntered(object sender, PointerRoutedEventArgs e)
@@ -316,28 +378,47 @@ public sealed partial class PlayerView : UserControl
 
     private void OnPointerPressed(object sender, PointerRoutedEventArgs e)
     {
+        if (this.Visibility != Visibility.Visible)
+        {
+            return;
+        }
+
         if (e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Touch)
         {
-            var pt = e.GetCurrentPoint(this).Position;
-            _touchPoints[e.Pointer.PointerId] = pt;
-            _touchInitialPoints[e.Pointer.PointerId] = pt;
+            if (!e.Handled && !_isUserDraggingSlider && !_isUserDraggingVolumeSlider)
+            {
+                var pt = e.GetCurrentPoint(this).Position;
+                _touchPoints[e.Pointer.PointerId] = pt;
+                _touchInitialPoints[e.Pointer.PointerId] = pt;
 
-            if (_touchPoints.Count == 1)
+                if (_touchPoints.Count == 1)
+                {
+                    ResetInactivityTimer();
+                }
+            }
+            else
             {
                 ResetInactivityTimer();
             }
         }
         else
         {
+            _lastMousePointerPosition = e.GetCurrentPoint(this).Position;
             ResetInactivityTimer();
         }
     }
 
     private void OnPointerMoved(object sender, PointerRoutedEventArgs e)
     {
+        if (this.Visibility != Visibility.Visible)
+        {
+            return;
+        }
+
         if (e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Touch)
         {
-            if (_touchPoints.ContainsKey(e.Pointer.PointerId))
+            if (!e.Handled && !_isUserDraggingSlider && !_isUserDraggingVolumeSlider &&
+                _touchPoints.ContainsKey(e.Pointer.PointerId))
             {
                 var currentPt = e.GetCurrentPoint(this).Position;
                 _touchPoints[e.Pointer.PointerId] = currentPt;
@@ -405,8 +486,22 @@ public sealed partial class PlayerView : UserControl
         }
         else
         {
+            var currentPos = e.GetCurrentPoint(this).Position;
+            if (_lastMousePointerPosition is { } lastPos &&
+                Math.Abs(currentPos.X - lastPos.X) < 0.5 &&
+                Math.Abs(currentPos.Y - lastPos.Y) < 0.5)
+            {
+                return;
+            }
+
+            _lastMousePointerPosition = currentPos;
             ResetInactivityTimer();
         }
+    }
+
+    private void OnPointerWheelChanged(object sender, PointerRoutedEventArgs e)
+    {
+        ResetInactivityTimer();
     }
 
     private void OnPointerReleased(object sender, PointerRoutedEventArgs e)
@@ -586,29 +681,48 @@ public sealed partial class PlayerView : UserControl
 
     private void ResetInactivityTimer()
     {
-        if (ViewModel != null)
+        if (this.Visibility != Visibility.Visible)
         {
-            ViewModel.IsControlsVisible = true;
+            return;
         }
 
-        _inactivityTimer.Stop();
-        _inactivityTimer.Start();
+        ViewModel?.TriggerInteraction();
     }
 
-    private void OnInactivityTimerTick(object? sender, object e)
+    private void OnVolumeSliderPointerPressed(object sender, PointerRoutedEventArgs e)
     {
-        if (ViewModel == null) return;
-
-        // Auto-hide controls only during active playback, when pointer is NOT hovering over HUD controls,
-        // when menus are closed, and user is not actively scrubbing
-        if (ViewModel.IsPlaying &&
-            !_isPointerOverHud &&
-            !ViewModel.IsAudioMenuOpen &&
-            !ViewModel.IsSubtitleMenuOpen &&
-            !ViewModel.IsInfoOpen &&
-            !_isUserDraggingSlider)
+        var point = e.GetCurrentPoint(VolumeSlider);
+        if (point.Properties.IsLeftButtonPressed ||
+            e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Touch)
         {
-            ViewModel.IsControlsVisible = false;
+            _isUserDraggingVolumeSlider = true;
+            ViewModel?.BeginControlInteraction();
+        }
+    }
+
+    private void OnVolumeSliderPointerMoved(object sender, PointerRoutedEventArgs e)
+    {
+        if (_isUserDraggingVolumeSlider)
+        {
+            ViewModel?.TriggerInteraction();
+        }
+    }
+
+    private void OnVolumeSliderPointerReleased(object sender, PointerRoutedEventArgs e)
+    {
+        if (_isUserDraggingVolumeSlider)
+        {
+            _isUserDraggingVolumeSlider = false;
+            ViewModel?.EndControlInteraction();
+        }
+    }
+
+    private void OnVolumeSliderPointerCaptureLost(object sender, PointerRoutedEventArgs e)
+    {
+        if (_isUserDraggingVolumeSlider)
+        {
+            _isUserDraggingVolumeSlider = false;
+            ViewModel?.EndControlInteraction();
         }
     }
 

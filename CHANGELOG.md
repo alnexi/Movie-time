@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-01 (River — Playback HUD Auto-Hide Timing Improvement)
+
+### Changed
+- **Playback HUD Auto-Hide Timeout (`1000 ms`)**:
+  - Updated the playback HUD inactivity timeout from 3 seconds to **1 second (`1000 ms`)** using a single-instance `IHudInactivityTimer` (`SingleShotHudInactivityTimer`) coordinated in `PlayerViewModel` and `PlayerView`.
+  - Fixed playback state handling so the HUD automatically hides 1 second after inactivity whether playback is **playing** or **paused**, including after clicking Play or Pause without requiring the cursor to leave the button.
+  - Wired pointer activity, Play/Pause, seek, timeline/volume slider interaction, playback speed, and keyboard shortcuts consistently through the single inactivity timer with generation-guarded UI dispatch to prevent duplicate timers, flicker, or premature hiding during active interactions and open popover menus.
+
+### Tests
+- Added deterministic HUD auto-hide unit tests in `PlayerViewModelTests.cs` covering the 1000 ms interval, playing/paused auto-hide, mouse/pointer resets without duplicate timers, Play/Pause reveal and auto-hide, control interaction guards, stale timer callback race protection, and timer cleanup on stop/dispose.
+
 ## [1.3.0] - 2026-12-01 (River — Native Automatic Update System)
 
 ### Added
