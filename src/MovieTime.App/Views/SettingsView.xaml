@@ -114,6 +114,37 @@
                             </StackPanel>
                         </Button>
                     </Grid>
+
+                    <!-- Tab 3 Button: Software Updates -->
+                    <Grid>
+                        <Button Command="{x:Bind ViewModel.SelectUpdatesTabCommand, Mode=OneWay}"
+                                Background="Transparent"
+                                Foreground="{ThemeResource AppTextSecondaryBrush}"
+                                BorderThickness="0"
+                                CornerRadius="16"
+                                Padding="16,8"
+                                Visibility="{x:Bind BoolToInvertedVisibility(ViewModel.IsUpdatesTabSelected), Mode=OneWay}">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon Glyph="&#xE895;" FontSize="13" />
+                                <TextBlock Text="Software Updates" FontSize="13" FontWeight="SemiBold" />
+                                <Ellipse Width="7" Height="7" Fill="#30D158"
+                                         Visibility="{x:Bind BoolToVisibility(ViewModel.HasUpdateAvailableBadge), Mode=OneWay}"
+                                         VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <Button Command="{x:Bind ViewModel.SelectUpdatesTabCommand, Mode=OneWay}"
+                                Background="{ThemeResource AppTextPrimaryBrush}"
+                                Foreground="{ThemeResource AppBackgroundBrush}"
+                                BorderThickness="0"
+                                CornerRadius="16"
+                                Padding="16,8"
+                                Visibility="{x:Bind BoolToVisibility(ViewModel.IsUpdatesTabSelected), Mode=OneWay}">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon Glyph="&#xE895;" FontSize="13" />
+                                <TextBlock Text="Software Updates" FontSize="13" FontWeight="SemiBold" />
+                            </StackPanel>
+                        </Button>
+                    </Grid>
                 </StackPanel>
             </Border>
 
@@ -549,6 +580,439 @@
                 </Border>
 
                 </StackPanel>
+
+                <!-- ============================================================== -->
+                <!-- TAB 3: SOFTWARE -> UPDATES                                      -->
+                <!-- ============================================================== -->
+                <StackPanel Spacing="22"
+                            Width="820"
+                            Visibility="{x:Bind BoolToVisibility(ViewModel.IsUpdatesTabSelected), Mode=OneWay}">
+
+                    <!-- Section Breadcrumb & Header -->
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="SOFTWARE  •  UPDATES"
+                                   FontSize="11"
+                                   FontWeight="Bold"
+                                   Foreground="{ThemeResource AppTextTertiaryBrush}"
+                                   CharacterSpacing="80" />
+                        <TextBlock Text="Software Updates"
+                                   FontSize="30"
+                                   FontWeight="Bold"
+                                   Foreground="{ThemeResource AppTextPrimaryBrush}" />
+                        <TextBlock Text="River checks official stable GitHub releases, verifies installer SHA-256 integrity, and upgrades in place while preserving your entire local library."
+                                   FontSize="13"
+                                   Foreground="{ThemeResource AppTextSecondaryBrush}"
+                                   TextWrapping="Wrap"
+                                   LineHeight="18"
+                                   MaxWidth="760" />
+                    </StackPanel>
+
+                    <!-- Card 1: Installed Version, Automatic Check Toggle & Manual Trigger -->
+                    <Border Background="{ThemeResource AppCardBackgroundBrush}"
+                            BorderBrush="{ThemeResource AppBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="18"
+                            Padding="24,22">
+                        <StackPanel Spacing="18">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <StackPanel Grid.Column="0" Spacing="4">
+                                    <TextBlock Text="CURRENT INSTALLATION"
+                                               FontSize="10"
+                                               FontWeight="Bold"
+                                               Foreground="{ThemeResource AppTextTertiaryBrush}"
+                                               CharacterSpacing="80" />
+                                    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                        <TextBlock Text="{x:Bind ViewModel.CurrentInstalledVersionText, Mode=OneWay}"
+                                                   FontSize="20"
+                                                   FontWeight="Bold"
+                                                   Foreground="{ThemeResource AppTextPrimaryBrush}" />
+                                        <Border Background="{ThemeResource AppGlassFillBrush}"
+                                                BorderBrush="{ThemeResource AppBorderSubtleBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="10"
+                                                Padding="9,3"
+                                                VerticalAlignment="Center">
+                                            <TextBlock Text="Windows x64"
+                                                       FontSize="11"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{ThemeResource AppTextSecondaryBrush}" />
+                                        </Border>
+                                    </StackPanel>
+                                    <TextBlock FontSize="12"
+                                               Foreground="{ThemeResource AppTextSecondaryBrush}"
+                                               Margin="0,2,0,0">
+                                        <Run Text="Last checked: " />
+                                        <Run Text="{x:Bind ViewModel.LastUpdateCheckDisplay, Mode=OneWay}" />
+                                    </TextBlock>
+                                </StackPanel>
+
+                                <Button Grid.Column="1"
+                                        Command="{x:Bind ViewModel.CheckForUpdatesCommand, Mode=OneWay}"
+                                        IsEnabled="{x:Bind ViewModel.CanCheckForUpdates, Mode=OneWay}"
+                                        Background="{ThemeResource AppButtonPrimaryBackgroundBrush}"
+                                        Foreground="{ThemeResource AppButtonPrimaryForegroundBrush}"
+                                        CornerRadius="16"
+                                        Padding="20,10"
+                                        FontSize="13"
+                                        FontWeight="SemiBold"
+                                        VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <FontIcon Glyph="&#xE777;" FontSize="13" />
+                                        <TextBlock Text="Check for Updates" />
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
+
+                            <Rectangle Height="1" Fill="{ThemeResource AppBorderSubtleBrush}" />
+
+                            <!-- Automatic Update Checking Setting + Optional Skipped Pill -->
+                            <Grid ColumnDefinitions="*,Auto">
+                                <StackPanel Grid.Column="0" Spacing="4" VerticalAlignment="Center">
+                                    <TextBlock Text="Automatically check for updates"
+                                               FontSize="14"
+                                               FontWeight="SemiBold"
+                                               Foreground="{ThemeResource AppTextPrimaryBrush}" />
+                                    <TextBlock Text="Checks GitHub silently once every 24 hours in the background without interrupting playback."
+                                               FontSize="12"
+                                               Foreground="{ThemeResource AppTextSecondaryBrush}"
+                                               TextWrapping="Wrap" />
+                                </StackPanel>
+
+                                <ToggleSwitch Grid.Column="1"
+                                              IsOn="{x:Bind ViewModel.AutoCheckForUpdates, Mode=TwoWay}"
+                                              OnContent="On"
+                                              OffContent="Off"
+                                              Foreground="{ThemeResource AppTextPrimaryBrush}"
+                                              VerticalAlignment="Center" />
+                            </Grid>
+
+                            <!-- Optional Skipped Version Indicator -->
+                            <Border Visibility="{x:Bind BoolToVisibility(ViewModel.HasSkippedVersion), Mode=OneWay}"
+                                    Background="{ThemeResource AppSurfaceSubtleBrush}"
+                                    BorderBrush="{ThemeResource AppBorderSubtleBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="12"
+                                    Padding="14,10">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                        <FontIcon Glyph="&#xE7BA;" FontSize="13" Foreground="#FF9F0A" />
+                                        <TextBlock Text="{x:Bind ViewModel.SkippedVersionDisplay, Mode=OneWay}"
+                                                   FontSize="12"
+                                                   Foreground="{ThemeResource AppTextSecondaryBrush}" />
+                                    </StackPanel>
+                                    <Button Grid.Column="1"
+                                            Command="{x:Bind ViewModel.ClearSkippedVersionCommand, Mode=OneWay}"
+                                            Background="Transparent"
+                                            BorderThickness="0"
+                                            CornerRadius="10"
+                                            Padding="10,4"
+                                            FontSize="12"
+                                            Foreground="{ThemeResource AppAccentBrush}">
+                                        <TextBlock Text="Clear Skip" />
+                                    </Button>
+                                </Grid>
+                            </Border>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Card 2: Current Update Status, Live Download Progress & Verification -->
+                    <Border Background="{ThemeResource AppCardBackgroundBrush}"
+                            BorderBrush="{ThemeResource AppBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="18"
+                            Padding="24,22">
+                        <StackPanel Spacing="16">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                    <TextBlock Text="UPDATE STATUS"
+                                               FontSize="11"
+                                               FontWeight="Bold"
+                                               Foreground="{ThemeResource AppTextTertiaryBrush}"
+                                               CharacterSpacing="80"
+                                               VerticalAlignment="Center" />
+
+                                    <!-- Status Pill: Up To Date (Emerald) -->
+                                    <Border Visibility="{x:Bind BoolToVisibility(ViewModel.IsUpdateStatusUpToDate), Mode=OneWay}"
+                                            Background="#2230D158" BorderBrush="#4030D158" BorderThickness="1"
+                                            CornerRadius="10" Padding="10,4">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <FontIcon Glyph="&#xE73E;" FontSize="11" Foreground="#30D158" />
+                                            <TextBlock Text="{x:Bind ViewModel.UpdateStatusLabel, Mode=OneWay}" FontSize="11" FontWeight="SemiBold" Foreground="#30D158" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <!-- Status Pill: Update Available / Ready / Initiated (Cyan/Emerald) -->
+                                    <Border Visibility="{x:Bind BoolToVisibility(ViewModel.IsUpdateStatusAvailable), Mode=OneWay}"
+                                            Background="#2238BDF8" BorderBrush="#4038BDF8" BorderThickness="1"
+                                            CornerRadius="10" Padding="10,4">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <FontIcon Glyph="&#xE895;" FontSize="11" Foreground="#38BDF8" />
+                                            <TextBlock Text="{x:Bind ViewModel.UpdateStatusLabel, Mode=OneWay}" FontSize="11" FontWeight="SemiBold" Foreground="#38BDF8" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border Visibility="{x:Bind BoolToVisibility(ViewModel.IsUpdateStatusReadyToInstall), Mode=OneWay}"
+                                            Background="#2230D158" BorderBrush="#4030D158" BorderThickness="1"
+                                            CornerRadius="10" Padding="10,4">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <FontIcon Glyph="&#xE73E;" FontSize="11" Foreground="#30D158" />
+                                            <TextBlock Text="{x:Bind ViewModel.UpdateStatusLabel, Mode=OneWay}" FontSize="11" FontWeight="SemiBold" Foreground="#30D158" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border Visibility="{x:Bind BoolToVisibility(ViewModel.IsUpdateStatusInitiated), Mode=OneWay}"
+                                            Background="#2238BDF8" BorderBrush="#4038BDF8" BorderThickness="1"
+                                            CornerRadius="10" Padding="10,4">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <FontIcon Glyph="&#xE768;" FontSize="11" Foreground="#38BDF8" />
+                                            <TextBlock Text="{x:Bind ViewModel.UpdateStatusLabel, Mode=OneWay}" FontSize="11" FontWeight="SemiBold" Foreground="#38BDF8" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <!-- Status Pill: Checking / Downloading / Verifying -->
+                                    <Border Visibility="{x:Bind BoolToVisibility(ViewModel.IsUpdateStatusChecking), Mode=OneWay}"
+                                            Background="{ThemeResource AppGlassFillBrush}" BorderBrush="{ThemeResource AppBorderBrush}" BorderThickness="1"
+                                            CornerRadius="10" Padding="10,4">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <ProgressRing IsActive="True" Width="12" Height="12" Foreground="{ThemeResource AppTextPrimaryBrush}" />
+                                            <TextBlock Text="{x:Bind ViewModel.UpdateStatusLabel, Mode=OneWay}" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource AppTextPrimaryBrush}" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border Visibility="{x:Bind BoolToVisibility(ViewModel.IsUpdateStatusDownloading), Mode=OneWay}"
+                                            Background="#2238BDF8" BorderBrush="#4038BDF8" BorderThickness="1"
+                                            CornerRadius="10" Padding="10,4">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <ProgressRing IsActive="True" Width="12" Height="12" Foreground="#38BDF8" />
+                                            <TextBlock Text="{x:Bind ViewModel.UpdateStatusLabel, Mode=OneWay}" FontSize="11" FontWeight="SemiBold" Foreground="#38BDF8" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border Visibility="{x:Bind BoolToVisibility(ViewModel.IsUpdateStatusVerifying), Mode=OneWay}"
+                                            Background="#2238BDF8" BorderBrush="#4038BDF8" BorderThickness="1"
+                                            CornerRadius="10" Padding="10,4">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <ProgressRing IsActive="True" Width="12" Height="12" Foreground="#38BDF8" />
+                                            <TextBlock Text="{x:Bind ViewModel.UpdateStatusLabel, Mode=OneWay}" FontSize="11" FontWeight="SemiBold" Foreground="#38BDF8" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <!-- Status Pill: Offline (Amber) -->
+                                    <Border Visibility="{x:Bind BoolToVisibility(ViewModel.IsUpdateStatusOffline), Mode=OneWay}"
+                                            Background="#22FF9F0A" BorderBrush="#40FF9F0A" BorderThickness="1"
+                                            CornerRadius="10" Padding="10,4">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <FontIcon Glyph="&#xE774;" FontSize="11" Foreground="#FF9F0A" />
+                                            <TextBlock Text="{x:Bind ViewModel.UpdateStatusLabel, Mode=OneWay}" FontSize="11" FontWeight="SemiBold" Foreground="#FF9F0A" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <!-- Status Pill: Failed (Red) -->
+                                    <Border Visibility="{x:Bind BoolToVisibility(ViewModel.IsUpdateStatusFailed), Mode=OneWay}"
+                                            Background="#22FF453A" BorderBrush="#40FF453A" BorderThickness="1"
+                                            CornerRadius="10" Padding="10,4">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <FontIcon Glyph="&#xE783;" FontSize="11" Foreground="#FF6961" />
+                                            <TextBlock Text="{x:Bind ViewModel.UpdateStatusLabel, Mode=OneWay}" FontSize="11" FontWeight="SemiBold" Foreground="#FF6961" />
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+
+                                <!-- Retry Button when Failed or Offline -->
+                                <Button Grid.Column="1"
+                                        Command="{x:Bind ViewModel.RetryUpdateCommand, Mode=OneWay}"
+                                        Visibility="{x:Bind BoolToVisibility(ViewModel.ShowRetryButton), Mode=OneWay}"
+                                        Background="{ThemeResource AppButtonSecondaryBackgroundBrush}"
+                                        Foreground="{ThemeResource AppButtonSecondaryForegroundBrush}"
+                                        CornerRadius="14"
+                                        Padding="14,6"
+                                        FontSize="12"
+                                        FontWeight="SemiBold">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <FontIcon Glyph="&#xE72C;" FontSize="12" />
+                                        <TextBlock Text="Retry" />
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
+
+                            <TextBlock Text="{x:Bind ViewModel.UpdateStatusDescription, Mode=OneWay}"
+                                       FontSize="13"
+                                       Foreground="{ThemeResource AppTextSecondaryBrush}"
+                                       TextWrapping="Wrap"
+                                       LineHeight="18" />
+
+                            <!-- Active Download Telemetry Block -->
+                            <StackPanel Spacing="10"
+                                        Visibility="{x:Bind BoolToVisibility(ViewModel.IsUpdateStatusDownloading), Mode=OneWay}">
+                                <Grid ColumnDefinitions="*,Auto,Auto">
+                                    <TextBlock Grid.Column="0"
+                                               Text="{x:Bind ViewModel.DownloadBytesText, Mode=OneWay}"
+                                               FontSize="12"
+                                               FontWeight="SemiBold"
+                                               Foreground="{ThemeResource AppTextPrimaryBrush}" />
+                                    <TextBlock Grid.Column="1"
+                                               Text="{x:Bind ViewModel.DownloadSpeedText, Mode=OneWay}"
+                                               FontSize="12"
+                                               Foreground="{ThemeResource AppTextSecondaryBrush}"
+                                               Margin="0,0,14,0" />
+                                    <TextBlock Grid.Column="2"
+                                               Text="{x:Bind ViewModel.DownloadPercentageText, Mode=OneWay}"
+                                               FontSize="12"
+                                               FontWeight="Bold"
+                                               Foreground="#38BDF8" />
+                                </Grid>
+
+                                <ProgressBar Value="{x:Bind ViewModel.DownloadProgressPercent, Mode=OneWay}"
+                                             Minimum="0"
+                                             Maximum="100"
+                                             Foreground="#38BDF8"
+                                             Background="{ThemeResource AppSurfaceSubtleBrush}"
+                                             CornerRadius="4"
+                                             Height="8" />
+
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBlock Grid.Column="0"
+                                               Text="{x:Bind ViewModel.DownloadEtaText, Mode=OneWay}"
+                                               FontSize="11"
+                                               Foreground="{ThemeResource AppTextTertiaryBrush}"
+                                               VerticalAlignment="Center" />
+                                    <Button Grid.Column="1"
+                                            Command="{x:Bind ViewModel.CancelDownloadCommand, Mode=OneWay}"
+                                            Background="#18FF453A"
+                                            Foreground="#FF6961"
+                                            BorderBrush="#30FF453A"
+                                            BorderThickness="1"
+                                            CornerRadius="12"
+                                            Padding="14,6"
+                                            FontSize="12">
+                                        <TextBlock Text="Cancel Download" />
+                                    </Button>
+                                </Grid>
+                            </StackPanel>
+
+                            <!-- Verified Security Summary Banner -->
+                            <Border Visibility="{x:Bind BoolToVisibility(ViewModel.ShowInstallButton), Mode=OneWay}"
+                                    Background="#1430D158"
+                                    BorderBrush="#3530D158"
+                                    BorderThickness="1"
+                                    CornerRadius="12"
+                                    Padding="16,12">
+                                <Grid ColumnDefinitions="Auto,*,Auto">
+                                    <FontIcon Grid.Column="0" Glyph="&#xE83D;" FontSize="20" Foreground="#30D158" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                    <StackPanel Grid.Column="1" Spacing="2">
+                                        <TextBlock Text="{x:Bind ViewModel.VerificationChecksumDisplay, Mode=OneWay}"
+                                                   FontSize="12"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="#30D158" />
+                                        <TextBlock Text="{x:Bind ViewModel.AuthenticodeStatusNote, Mode=OneWay}"
+                                                   FontSize="11"
+                                                   Foreground="{ThemeResource AppTextSecondaryBrush}"
+                                                   TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <Button Grid.Column="2"
+                                            Command="{x:Bind ViewModel.OpenInstallConfirmationCommand, Mode=OneWay}"
+                                            Background="{ThemeResource AppButtonPrimaryBackgroundBrush}"
+                                            Foreground="{ThemeResource AppButtonPrimaryForegroundBrush}"
+                                            CornerRadius="14"
+                                            Padding="18,8"
+                                            FontSize="13"
+                                            FontWeight="SemiBold"
+                                            VerticalAlignment="Center">
+                                        <TextBlock Text="Install Update" />
+                                    </Button>
+                                </Grid>
+                            </Border>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Card 3: Available Release Details & Release Notes -->
+                    <Border Visibility="{x:Bind BoolToVisibility(ViewModel.HasAvailableRelease), Mode=OneWay}"
+                            Background="{ThemeResource AppCardBackgroundBrush}"
+                            BorderBrush="{ThemeResource AppBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="18"
+                            Padding="24,22"
+                            Margin="0,0,0,40">
+                        <StackPanel Spacing="16">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <StackPanel Grid.Column="0" Spacing="4">
+                                    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                        <TextBlock Text="Available Release:"
+                                                   FontSize="16"
+                                                   FontWeight="Bold"
+                                                   Foreground="{ThemeResource AppTextPrimaryBrush}" />
+                                        <TextBlock Text="{x:Bind ViewModel.AvailableVersionText, Mode=OneWay}"
+                                                   FontSize="16"
+                                                   FontWeight="Bold"
+                                                   Foreground="#38BDF8" />
+                                        <Border Visibility="{x:Bind BoolToVisibility(ViewModel.IsAvailableVersionSkipped), Mode=OneWay}"
+                                                Background="#22FF9F0A"
+                                                BorderBrush="#40FF9F0A"
+                                                BorderThickness="1"
+                                                CornerRadius="8"
+                                                Padding="8,2"
+                                                VerticalAlignment="Center">
+                                            <TextBlock Text="Skipped" FontSize="11" FontWeight="SemiBold" Foreground="#FF9F0A" />
+                                        </Border>
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Spacing="12">
+                                        <TextBlock Text="{x:Bind ViewModel.AvailableReleaseDateText, Mode=OneWay}"
+                                                   FontSize="12"
+                                                   Foreground="{ThemeResource AppTextSecondaryBrush}" />
+                                        <TextBlock Text="•" FontSize="12" Foreground="{ThemeResource AppTextTertiaryBrush}" />
+                                        <TextBlock Text="{x:Bind ViewModel.AvailableInstallerSizeText, Mode=OneWay}"
+                                                   FontSize="12"
+                                                   Foreground="{ThemeResource AppTextSecondaryBrush}" />
+                                    </StackPanel>
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <Button Command="{x:Bind ViewModel.SkipUpdateVersionCommand, Mode=OneWay}"
+                                            Visibility="{x:Bind BoolToVisibility(ViewModel.ShowSkipButton), Mode=OneWay}"
+                                            Background="Transparent"
+                                            Foreground="{ThemeResource AppTextSecondaryBrush}"
+                                            BorderBrush="{ThemeResource AppBorderBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="14"
+                                            Padding="14,8"
+                                            FontSize="12">
+                                        <TextBlock Text="Skip This Version" />
+                                    </Button>
+
+                                    <Button Command="{x:Bind ViewModel.DownloadUpdateCommand, Mode=OneWay}"
+                                            Visibility="{x:Bind BoolToVisibility(ViewModel.ShowDownloadButton), Mode=OneWay}"
+                                            Background="{ThemeResource AppButtonPrimaryBackgroundBrush}"
+                                            Foreground="{ThemeResource AppButtonPrimaryForegroundBrush}"
+                                            CornerRadius="14"
+                                            Padding="18,8"
+                                            FontSize="13"
+                                            FontWeight="SemiBold">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <FontIcon Glyph="&#xE896;" FontSize="13" />
+                                            <TextBlock Text="Download &amp; Verify" />
+                                        </StackPanel>
+                                    </Button>
+                                </StackPanel>
+                            </Grid>
+
+                            <Border Background="{ThemeResource AppSurfaceSubtleBrush}"
+                                    BorderBrush="{ThemeResource AppBorderSubtleBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="12"
+                                    Padding="16,14">
+                                <ScrollViewer MaxHeight="260"
+                                              VerticalScrollBarVisibility="Auto"
+                                              HorizontalScrollBarVisibility="Disabled">
+                                    <TextBlock Text="{x:Bind ViewModel.AvailableReleaseNotesText, Mode=OneWay}"
+                                               FontSize="12.5"
+                                               Foreground="{ThemeResource AppTextSecondaryBrush}"
+                                               TextWrapping="Wrap"
+                                               LineHeight="19" />
+                                </ScrollViewer>
+                            </Border>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
             </Grid>
         </ScrollViewer>
 
@@ -709,6 +1173,92 @@
                         </Button>
                     </Grid>
 
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- 4. Install Verified Update Confirmation Overlay -->
+        <Grid Visibility="{x:Bind BoolToVisibility(ViewModel.IsInstallConfirmationOpen), Mode=OneWay}"
+              Background="{ThemeResource AppOverlayBrush}"
+              HorizontalAlignment="Stretch"
+              VerticalAlignment="Stretch">
+
+            <Border Width="520"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Background="{ThemeResource AppSurfaceElevatedBrush}"
+                    BorderBrush="{ThemeResource AppBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="18"
+                    Padding="28,26">
+                <StackPanel Spacing="18">
+                    <StackPanel Orientation="Horizontal" Spacing="12">
+                        <Border Width="42"
+                                Height="42"
+                                CornerRadius="14"
+                                Background="#2030D158"
+                                BorderBrush="#4030D158"
+                                BorderThickness="1">
+                            <FontIcon Glyph="&#xE895;" FontSize="18" Foreground="#30D158" />
+                        </Border>
+                        <StackPanel VerticalAlignment="Center" Spacing="2">
+                            <TextBlock FontSize="18" FontWeight="Bold" Foreground="{ThemeResource AppTextPrimaryBrush}">
+                                <Run Text="Install River " />
+                                <Run Text="{x:Bind ViewModel.AvailableVersionText, Mode=OneWay}" />
+                            </TextBlock>
+                            <TextBlock Text="Verified official installer ready for in-place upgrade"
+                                       FontSize="12"
+                                       Foreground="{ThemeResource AppTextSecondaryBrush}" />
+                        </StackPanel>
+                    </StackPanel>
+
+                    <Border Background="{ThemeResource AppSurfaceSubtleBrush}"
+                            BorderBrush="{ThemeResource AppBorderSubtleBrush}"
+                            BorderThickness="1"
+                            CornerRadius="12"
+                            Padding="16,14">
+                        <StackPanel Spacing="8">
+                            <TextBlock Text="When you continue:" FontSize="12.5" FontWeight="SemiBold" Foreground="{ThemeResource AppTextPrimaryBrush}" />
+                            <TextBlock Text="• River will save pending playback progress and preferences, then close cleanly." FontSize="12" Foreground="{ThemeResource AppTextSecondaryBrush}" TextWrapping="Wrap" />
+                            <TextBlock Text="• Windows may ask for Administrator permission (UAC) to update application files." FontSize="12" Foreground="{ThemeResource AppTextSecondaryBrush}" TextWrapping="Wrap" />
+                            <TextBlock Text="• All movies, TV shows, scan roots, watch history, and settings stay 100% preserved." FontSize="12" Foreground="{ThemeResource AppTextSecondaryBrush}" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Background="#1230D158"
+                            BorderBrush="#3030D158"
+                            BorderThickness="1"
+                            CornerRadius="10"
+                            Padding="12,10">
+                        <StackPanel Spacing="2">
+                            <TextBlock Text="{x:Bind ViewModel.VerificationChecksumDisplay, Mode=OneWay}" FontSize="12" FontWeight="SemiBold" Foreground="#30D158" />
+                            <TextBlock Text="{x:Bind ViewModel.AuthenticodeStatusNote, Mode=OneWay}" FontSize="11" Foreground="{ThemeResource AppTextSecondaryBrush}" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+
+                    <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,6,0,0">
+                        <Button Grid.Column="1"
+                                Command="{x:Bind ViewModel.CancelInstallConfirmationCommand, Mode=OneWay}"
+                                Background="Transparent"
+                                Foreground="{ThemeResource AppTextSecondaryBrush}"
+                                CornerRadius="14"
+                                Padding="16,8"
+                                FontSize="13"
+                                Margin="0,0,8,0">
+                            <TextBlock Text="Cancel" />
+                        </Button>
+
+                        <Button Grid.Column="2"
+                                Command="{x:Bind ViewModel.ConfirmInstallUpdateCommand, Mode=OneWay}"
+                                Background="{ThemeResource AppButtonPrimaryBackgroundBrush}"
+                                Foreground="{ThemeResource AppButtonPrimaryForegroundBrush}"
+                                CornerRadius="14"
+                                Padding="20,8"
+                                FontWeight="SemiBold"
+                                FontSize="13">
+                            <TextBlock Text="Install &amp; Restart" />
+                        </Button>
+                    </Grid>
                 </StackPanel>
             </Border>
         </Grid>

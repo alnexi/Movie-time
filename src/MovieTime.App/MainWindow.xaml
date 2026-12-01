@@ -3,6 +3,7 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:views="using:MovieTime.App.Views"
+    xmlns:controls="using:MovieTime.App.Controls"
     Title="River">
 
     <Grid x:Name="RootWindowGrid" Background="{ThemeResource AppBackgroundBrush}">
@@ -44,5 +45,9 @@
         <views:PlaylistsView x:Name="MainPlaylistsView"
                              ViewModel="{x:Bind PlaylistsViewModel, Mode=OneWay}"
                              Visibility="Collapsed" />
+
+        <!-- 9. Non-Intrusive Liquid Glass Update Notification Banner (hidden during playback & Updates tab) -->
+        <controls:UpdateNotificationBanner x:Name="MainUpdateNotificationBanner"
+                                           ViewModel="{x:Bind UpdateNotificationViewModel, Mode=OneWay}" />
     </Grid>
 </Window>

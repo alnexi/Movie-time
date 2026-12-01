@@ -1,4 +1,4 @@
-# ==============================================================================
+﻿# ==============================================================================
 # River — Automated All-in-One Installer Build Script
 # Generates self-contained River-Setup-x64.exe and deploys to Desktop
 # ==============================================================================
@@ -124,6 +124,13 @@ if ($sourceHash -ne $destHash) {
     exit 1
 }
 
+# Generate companion SHA-256 checksum assets required for verified GitHub auto-updates
+$checksumLine = "$($destHash.ToLowerInvariant())  River-Setup-x64.exe"
+$publishChecksumPath = Join-Path $installerPublishDir 'River-Setup-x64.exe.sha256'
+$finalChecksumPath = Join-Path $desktopDir 'River-Setup-x64.exe.sha256'
+[System.IO.File]::WriteAllText($publishChecksumPath, "$checksumLine`n", [System.Text.UTF8Encoding]::new($false))
+[System.IO.File]::WriteAllText($finalChecksumPath, "$checksumLine`n", [System.Text.UTF8Encoding]::new($false))
+
 $sw.Stop()
 
 $destSizeMb = [math]::Round(($destItem.Length / 1048576), 2)
@@ -133,8 +140,11 @@ Write-Host ''
 Write-Host '======================================================================' -ForegroundColor Green
 Write-Host ' RIVER INSTALLER BUILD COMPLETE!' -ForegroundColor Green
 Write-Host '======================================================================' -ForegroundColor Green
-Write-Host "Final File: $finalInstallerPath" -ForegroundColor White
-Write-Host "File Size:  $destSizeMb MB" -ForegroundColor White
-Write-Host "SHA-256:    $destHash" -ForegroundColor White
-Write-Host "Build Time: $elapsedSec seconds" -ForegroundColor White
+Write-Host "Final File:     $finalInstallerPath" -ForegroundColor White
+Write-Host "Checksum Asset: $finalChecksumPath" -ForegroundColor White
+Write-Host "File Size:      $destSizeMb MB" -ForegroundColor White
+Write-Host "SHA-256:        $destHash" -ForegroundColor White
+Write-Host "Build Time:     $elapsedSec seconds" -ForegroundColor White
 Write-Host '======================================================================' -ForegroundColor Green
+Write-Host ''
+Write-Host 'Note: Upload BOTH River-Setup-x64.exe and River-Setup-x64.exe.sha256 when publishing a GitHub Release.' -ForegroundColor Cyan

@@ -74,6 +74,16 @@ public sealed class InstallerTests
 
         ushort machine = reader.ReadUInt16();
         Assert.Equal(0x8664, machine); // IMAGE_FILE_MACHINE_AMD64 (x64)
+
+        var checksumPath = finalInstallerPath + ".sha256";
+        Assert.True(File.Exists(checksumPath), $"Companion checksum file does not exist at {checksumPath}");
+        var checksumContent = File.ReadAllText(checksumPath);
+        Assert.True(MovieTime.Core.Updates.UpdateSecurityPolicy.TryParseSha256File(
+            checksumContent, "River-Setup-x64.exe", out var expectedSha));
+
+        stream.Seek(0, SeekOrigin.Begin);
+        var actualSha = Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+        Assert.Equal(expectedSha, actualSha);
     }
 
     [Fact]

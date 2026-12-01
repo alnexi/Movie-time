@@ -105,6 +105,9 @@ public partial class App : Application
         services.AddSingleton<MovieTime.Core.Artwork.IVideoFrameExtractor, WindowsVideoFrameExtractor>();
         services.AddSingleton<MovieTime.Core.Artwork.IHoverPreviewService, MovieTime.Core.Artwork.HoverPreviewService>();
         services.AddSingleton<MovieTime.Core.Theme.IThemePaletteApplier, WinUiThemePaletteApplier>();
+        services.AddSingleton<MovieTime.Core.Updates.IAuthenticodeInspector, WindowsAuthenticodeInspector>();
+        services.AddSingleton<MovieTime.Core.Updates.IInstallerLauncher, WindowsInstallerLauncher>();
+        services.AddSingleton<IUpdateApplicationLifecycle, WinUiUpdateApplicationLifecycle>();
         services.AddTransient<HomeViewModel>();
         services.AddTransient<MoviesViewModel>();
         services.AddTransient<MovieDetailsViewModel>();
@@ -113,6 +116,7 @@ public partial class App : Application
         services.AddTransient<SettingsViewModel>();
         services.AddTransient<PlaylistsViewModel>();
         services.AddTransient<PlayerViewModel>();
+        services.AddTransient<UpdateNotificationViewModel>();
         services.AddTransient<MainWindow>();
 
         return services.BuildServiceProvider();
@@ -217,6 +221,17 @@ public partial class App : Application
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Failed to initialize LibraryAutoSyncService during launch.");
+            }
+
+            // 5. Arm deferred non-blocking background update checker (starts after initial 15s grace delay)
+            try
+            {
+                var updateService = Services.GetService<MovieTime.Core.Updates.IUpdateService>();
+                updateService?.StartBackgroundScheduler();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to start background update scheduler during launch.");
             }
 
             // Initiate non-blocking background artwork extraction for movies missing posters/backdrops
@@ -330,6 +345,20 @@ public partial class App : Application
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Error stopping auto-sync service on shutdown.");
+        }
+
+        try
+        {
+            var updateService = Services.GetService<MovieTime.Core.Updates.IUpdateService>();
+            if (updateService != null)
+            {
+                await updateService.StopAsync();
+                updateService.Dispose();
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Error stopping update service on shutdown.");
         }
 
         try

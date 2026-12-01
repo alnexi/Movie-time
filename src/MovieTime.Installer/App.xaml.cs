@@ -17,6 +17,10 @@ public partial class App : Application
                                       a.Equals("/silent", StringComparison.OrdinalIgnoreCase) ||
                                       a.Equals("/s", StringComparison.OrdinalIgnoreCase));
 
+        bool isUpdate = args.Any(a => a.Equals("--update", StringComparison.OrdinalIgnoreCase) ||
+                                      a.Equals("/update", StringComparison.OrdinalIgnoreCase) ||
+                                      a.Equals("--upgrade", StringComparison.OrdinalIgnoreCase));
+
         if (isUninstall)
         {
             var installDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
@@ -34,7 +38,7 @@ public partial class App : Application
         }
         else
         {
-            var mainWindow = new MainWindow();
+            var mainWindow = new MainWindow(autoStartUpgrade: isUpdate);
             mainWindow.Show();
         }
     }

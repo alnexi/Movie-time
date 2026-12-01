@@ -9,6 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Native Automatic Update System**:
+  - Implemented SemVer 2.0.0 compliant `SemanticVersion` comparator and `GitHubReleaseParser` filtering drafts, prereleases, invalid tags, and missing/untrusted assets from official `https://github.com/alnexi/Movie-time/releases`.
+  - Added deferred background update scheduler in `UpdateService` (15-second startup delay, 24-hour check interval, `ETag`/`Last-Modified` conditional requests supporting `304 Not Modified`, silent offline handling, and concurrency locking).
+  - Added persisted update settings in `UpdateSettingsService` (`%LocalAppData%\MovieTime\Config\update_settings.json`), tracking automatic checking preference, last check timestamp, skipped version, and verified installer cache metadata.
+  - Added streaming installer downloader (`InstallerDownloadService`) to `%LocalAppData%\MovieTime\Temp\Updates` with disk space pre-checks, live percentage/bytes/speed/ETA progress, cancellation, retry support, `Content-Length` truncation detection, and automatic `.partial` cleanup.
+  - Added SHA-256 integrity verification (`Sha256InstallerVerifier` + `UpdateSecurityPolicy`) enforcing HTTPS GitHub release URLs and validated redirect targets, computing local SHA-256 digests against official `River-Setup-x64.exe.sha256` assets (or GitHub API digest metadata), and deleting untrusted/corrupted files on mismatch.
+  - Added Windows Win32 `WinVerifyTrust` Authenticode inspection (`WindowsAuthenticodeInspector`) and safe UAC-aware installer launcher (`WindowsInstallerLauncher`) that cancels cleanly without closing River if UAC elevation is declined.
+  - Added `WinUiUpdateApplicationLifecycle` to flush theme settings, stop active playback, save progress, and checkpoint SQLite WAL prior to launching verified updates.
+  - Integrated **Software Updates** tab into `SettingsView` (`Settings -> Software -> Updates`) with full state indicators (`Up to date`, `Update available`, `Checking`, `Downloading`, `Verifying`, `Ready to install`, `Installation initiated`, `Failed`, `Offline`), auto-check toggle, progress bar, and Liquid Glass installation confirmation modal.
+  - Added non-intrusive `UpdateNotificationBanner` in `MainWindow` displaying version comparison, release date, installer size, download status, and formatted release notes with `Update Now`, `Later`, and `Skip This Version` actions—automatically suppressed during video playback.
+- **Release Tooling & Installer Upgrade Polish**:
+  - Updated `build-installer.ps1` to generate companion `River-Setup-x64.exe.sha256` checksum files alongside `River-Setup-x64.exe`.
+  - Updated `MovieTime.Installer` to read its package version dynamically from assembly metadata and support `--update` automated upgrade flow with extended graceful shutdown wait before file extraction.
+- **Automated Verification**:
+  - Added comprehensive updater test coverage in `UpdateSystemTests.cs` and DI resolution checks in `DependencyInjectionTests.cs` (397/397 automated tests passing).
+
 ## [1.2.2] - 2026-11-12 (River — Premium All-in-One Installer)
 
 ### Added

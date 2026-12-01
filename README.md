@@ -13,7 +13,7 @@
   <a href="https://dotnet.microsoft.com/"><img src="https://img.shields.io/badge/.NET-10.0%20LTS%20(x64)-512BD4?logo=dotnet" alt=".NET 10" /></a>
   <a href="https://learn.microsoft.com/en-us/windows/apps/winui/winui3/"><img src="https://img.shields.io/badge/WinUI%203-Windows%20App%20SDK%201.7-0078D7" alt="WinUI 3" /></a>
   <a href="https://github.com/alnexi/Movie-time/releases"><img src="https://img.shields.io/badge/Release-v1.2.3-blue" alt="Release v1.2.3" /></a>
-  <a href="https://github.com/alnexi/Movie-time"><img src="https://img.shields.io/badge/Automated%20Tests-355%20Passed-brightgreen" alt="355 Tests Passed" /></a>
+  <a href="https://github.com/alnexi/Movie-time"><img src="https://img.shields.io/badge/Automated%20Tests-397%20Passed-brightgreen" alt="397 Tests Passed" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT License" /></a>
 </p>
 
@@ -85,10 +85,14 @@ Everything in River runs 100% locally. There are no cloud accounts, no subscript
   <img src="src/MovieTime.App/Assets/Theme/twilight_scene_clean.png" alt="Twilight Scene" width="45%" />
 </p>
 
-### 7. Windows Integration
+### 7. Windows Integration & Native Auto-Updates
 - **Universal "Open With"**: Registered in Windows Explorer's "Open With" menu for 20+ video extensions. Right-click any video file on your computer to open it directly in River.
 - **Single-Instance Routing**: Opening a video externally sends the file directly to your existing River window without starting duplicate processes.
 - **Native Shortcuts & Uninstaller**: Installs clean Start Menu and Desktop shortcuts and registers cleanly in Windows *Installed apps* (*Add or remove programs*).
+- **Built-in Automatic Update System**:
+  - Configurable background checks (every 24 hours after a 15-second startup delay, using ETag / `304 Not Modified` caching) against official published stable releases in [`alnexi/Movie-time`](https://github.com/alnexi/Movie-time/releases). Auto-checking can be toggled anytime in **Settings → Software Updates**.
+  - Strict origin and integrity verification: installer downloads are restricted to official GitHub HTTPS release assets and cryptographically verified via SHA-256 against `River-Setup-x64.exe.sha256` before launch.
+  - Safe in-place upgrades preserve your local SQLite library, scan roots, watch history, artwork, and settings under `%LocalAppData%\MovieTime`.
 
 ---
 
@@ -139,7 +143,7 @@ River uses a decoupled architecture:
 1. **`MovieTime.App`**: The user interface layer built on **WinUI 3** and the **Windows App SDK**. Handles presentation models, animations, XAML layouts, and Windows Shell integration.
 2. **`MovieTime.Core`**: Platform-agnostic engine containing domain entities, parsing heuristics, the SQLite WAL database repository, filesystem scanning, and synchronization logic.
 3. **`MovieTime.Installer`**: Standalone .NET 10 WPF single-file setup wizard with embedded offline payload decompression, Windows COM shortcut creation, and registry management.
-4. **`MovieTime.Tests`**: Automated test suite containing 351 unit and integration tests verifying parsers, database migrations, theme math, installer payloads, and library safety.
+4. **`MovieTime.Tests`**: Automated test suite containing 397 unit and integration tests verifying parsers, database migrations, theme math, updater security/lifecycle, installer payloads, and library safety.
 
 ---
 
@@ -175,11 +179,11 @@ dotnet run --project src\MovieTime.App\MovieTime.App.csproj -p:Platform=x64
 ```
 
 ### 5. Build the Standalone Installer
-To package the standalone `River-Setup-x64.exe` installer with all dependencies embedded:
+To package the standalone `River-Setup-x64.exe` installer and its companion SHA-256 checksum asset (`River-Setup-x64.exe.sha256`):
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\build-installer.ps1
 ```
-The compiled installer will be validated, verified against SHA-256 checksums, and output to your desktop under `River Installer\River-Setup-x64.exe`.
+Both `River-Setup-x64.exe` and `River-Setup-x64.exe.sha256` are validated and output to your desktop under `River Installer\`. Upload both files when publishing a GitHub Release.
 
 ---
 
@@ -189,6 +193,7 @@ The compiled installer will be validated, verified against SHA-256 checksums, an
 - **Maintenance**: Actively maintained.
 - **Hardware Platform**: River is built specifically for 64-bit (`x64`) Windows. 32-bit (x86) and ARM64 architectures are not currently supported.
 - **Storage Model**: River is designed exclusively for local and network-attached storage. It intentionally does not provide cloud synchronization or account login.
+- **Code Signing**: Installer binaries are currently unsigned (no Authenticode code-signing certificate is configured). In-app update verification enforces official HTTPS GitHub release origins and SHA-256 checksum verification, and inspects Windows trust status if a signed build is supplied.
 
 ---
 

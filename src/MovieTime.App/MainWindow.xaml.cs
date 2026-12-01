@@ -20,6 +20,7 @@ public sealed partial class MainWindow : Window
     public SeriesDetailsViewModel SeriesDetailsViewModel { get; }
     public PlaylistsViewModel PlaylistsViewModel { get; }
     public PlayerViewModel PlayerViewModel { get; }
+    public UpdateNotificationViewModel? UpdateNotificationViewModel { get; }
 
     /// <summary>
     /// Legacy alias for backward compatibility.
@@ -35,7 +36,8 @@ public sealed partial class MainWindow : Window
         SeriesDetailsViewModel seriesDetailsViewModel,
         PlaylistsViewModel playlistsViewModel,
         PlayerViewModel playerViewModel,
-        MovieTime.App.Common.IDispatcherService? dispatcherService = null)
+        MovieTime.App.Common.IDispatcherService? dispatcherService = null,
+        UpdateNotificationViewModel? updateNotificationViewModel = null)
     {
         HomeViewModel = homeViewModel ?? throw new ArgumentNullException(nameof(homeViewModel));
         MoviesViewModel = moviesViewModel ?? throw new ArgumentNullException(nameof(moviesViewModel));
@@ -45,6 +47,7 @@ public sealed partial class MainWindow : Window
         SeriesDetailsViewModel = seriesDetailsViewModel ?? throw new ArgumentNullException(nameof(seriesDetailsViewModel));
         PlaylistsViewModel = playlistsViewModel ?? throw new ArgumentNullException(nameof(playlistsViewModel));
         PlayerViewModel = playerViewModel ?? throw new ArgumentNullException(nameof(playerViewModel));
+        UpdateNotificationViewModel = updateNotificationViewModel;
 
         this.InitializeComponent();
 
@@ -93,11 +96,45 @@ public sealed partial class MainWindow : Window
         PlayerViewModel.NavigationRequested += OnNavigationRequested;
         PlayerViewModel.FullscreenToggled += OnFullscreenToggled;
 
+        SettingsViewModel.PropertyChanged += (s, e) =>
+        {
+            if (e.PropertyName == nameof(SettingsViewModel.IsUpdatesTabSelected) ||
+                e.PropertyName == nameof(SettingsViewModel.SelectedTabIndex))
+            {
+                SyncUpdateBannerContext();
+            }
+        };
+
+        if (UpdateNotificationViewModel != null)
+        {
+            UpdateNotificationViewModel.UpdateNowRequested += OnUpdateNowRequested;
+        }
+
         this.Activated += (s, e) => App.Logger?.LogInformation("MainWindow.Activated: WindowActivationState={State}", e.WindowActivationState);
         this.VisibilityChanged += (s, e) => App.Logger?.LogInformation("MainWindow.VisibilityChanged: Visible={Visible}", e.Visible);
-        this.Closed += (s, e) => App.Logger?.LogInformation("MainWindow.Closed event fired on MainWindow.");
+        this.Closed += (s, e) =>
+        {
+            App.Logger?.LogInformation("MainWindow.Closed event fired on MainWindow.");
+            SettingsViewModel.Dispose();
+            UpdateNotificationViewModel?.Dispose();
+        };
 
         _ = HomeViewModel.InitializeAsync();
+    }
+
+    private void OnUpdateNowRequested()
+    {
+        NavigateToSettings(openUpdatesTab: true);
+        _ = SettingsViewModel.StartUpdateWorkflowFromNotificationAsync();
+    }
+
+    private void SyncUpdateBannerContext()
+    {
+        if (UpdateNotificationViewModel == null) return;
+        UpdateNotificationViewModel.IsPlayerActive = MainPlayerView.Visibility == Visibility.Visible;
+        UpdateNotificationViewModel.IsOnUpdatesTab =
+            MainSettingsView.Visibility == Visibility.Visible &&
+            SettingsViewModel.IsUpdatesTabSelected;
     }
 
     private void OnHomePlaybackRequested(string filePath, int? movieId)
@@ -199,6 +236,10 @@ public sealed partial class MainWindow : Window
         {
             NavigateToHome();
         }
+        else if (string.Equals(target, "Settings:Updates", StringComparison.OrdinalIgnoreCase))
+        {
+            NavigateToSettings(openUpdatesTab: true);
+        }
         else if (string.Equals(target, "Settings", StringComparison.OrdinalIgnoreCase))
         {
             NavigateToSettings();
@@ -220,6 +261,7 @@ public sealed partial class MainWindow : Window
         MainPlaylistsView.Visibility = Visibility.Collapsed;
         MainPlayerView.Visibility = Visibility.Collapsed;
         MainMoviesView.Visibility = Visibility.Visible;
+        SyncUpdateBannerContext();
         _ = MoviesViewModel.InitializeAsync();
     }
 
@@ -234,6 +276,7 @@ public sealed partial class MainWindow : Window
         MainPlaylistsView.Visibility = Visibility.Collapsed;
         MainPlayerView.Visibility = Visibility.Collapsed;
         MainTvShowsView.Visibility = Visibility.Visible;
+        SyncUpdateBannerContext();
         _ = TvShowsViewModel.InitializeAsync();
     }
 
@@ -249,6 +292,7 @@ public sealed partial class MainWindow : Window
         MainPlaylistsView.Visibility = Visibility.Collapsed;
         MainPlayerView.Visibility = Visibility.Collapsed;
         MainHomeView.Visibility = Visibility.Visible;
+        SyncUpdateBannerContext();
 
         HomeViewModel.ActiveCategory = "Home";
         HomeViewModel.IsSidebarOpen = false;
@@ -263,7 +307,7 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    public void NavigateToSettings()
+    public void NavigateToSettings(bool openUpdatesTab = false)
     {
         ExitPlayerMode();
         MainHomeView.Visibility = Visibility.Collapsed;
@@ -274,6 +318,11 @@ public sealed partial class MainWindow : Window
         MainPlaylistsView.Visibility = Visibility.Collapsed;
         MainPlayerView.Visibility = Visibility.Collapsed;
         MainSettingsView.Visibility = Visibility.Visible;
+        if (openUpdatesTab)
+        {
+            SettingsViewModel.SelectedTabIndex = 2;
+        }
+        SyncUpdateBannerContext();
         _ = SettingsViewModel.InitializeAsync();
     }
 
@@ -288,6 +337,7 @@ public sealed partial class MainWindow : Window
         MainSeriesDetailsView.Visibility = Visibility.Collapsed;
         MainPlayerView.Visibility = Visibility.Collapsed;
         MainPlaylistsView.Visibility = Visibility.Visible;
+        SyncUpdateBannerContext();
         _ = PlaylistsViewModel.InitializeAsync();
     }
 
@@ -302,6 +352,7 @@ public sealed partial class MainWindow : Window
         MainPlaylistsView.Visibility = Visibility.Collapsed;
         MainPlayerView.Visibility = Visibility.Collapsed;
         MainMovieDetailsView.Visibility = Visibility.Visible;
+        SyncUpdateBannerContext();
         _ = MovieDetailsViewModel.LoadMovieAsync(movieId);
     }
 
@@ -316,6 +367,7 @@ public sealed partial class MainWindow : Window
         MainPlaylistsView.Visibility = Visibility.Collapsed;
         MainPlayerView.Visibility = Visibility.Collapsed;
         MainSeriesDetailsView.Visibility = Visibility.Visible;
+        SyncUpdateBannerContext();
         _ = SeriesDetailsViewModel.LoadSeriesAsync(seriesId);
     }
 
@@ -332,6 +384,7 @@ public sealed partial class MainWindow : Window
 
         App.Logger?.LogInformation("NavigateToPlayer: Setting MainPlayerView.Visibility = Visible...");
         MainPlayerView.Visibility = Visibility.Visible;
+        SyncUpdateBannerContext();
         MainPlayerView.FocusForPlayback();
 
         App.Logger?.LogInformation("NavigateToPlayer: Calling EnsureVideoSurfaceAttached...");
@@ -354,6 +407,7 @@ public sealed partial class MainWindow : Window
         MainPlaylistsView.Visibility = Visibility.Collapsed;
 
         MainPlayerView.Visibility = Visibility.Visible;
+        SyncUpdateBannerContext();
         MainPlayerView.FocusForPlayback();
         MainPlayerView.EnsureVideoSurfaceAttached();
 
@@ -383,6 +437,7 @@ public sealed partial class MainWindow : Window
         {
             _ = PlayerViewModel.StopPlaybackAsync();
             MainPlayerView.Visibility = Visibility.Collapsed;
+            SyncUpdateBannerContext();
         }
 
         if (PlayerViewModel.IsFullscreen)

@@ -51,6 +51,8 @@ Desktop.ini
 secrets.json
 appsettings.*.local.json
 subtitle_settings.json
+update_settings.json
+*.sha256
 
 ## Temporary, crash dump & backup files
 *.tmp

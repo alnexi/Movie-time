@@ -104,6 +104,9 @@ public class DependencyInjectionTests
         var movieRepo1 = provider.GetRequiredService<MovieTime.Core.Database.Repositories.IMovieRepository>();
         var movieRepo2 = provider.GetRequiredService<MovieTime.Core.Database.Repositories.IMovieRepository>();
 
+        var updateService1 = provider.GetRequiredService<MovieTime.Core.Updates.IUpdateService>();
+        var updateService2 = provider.GetRequiredService<MovieTime.Core.Updates.IUpdateService>();
+
         // Assert
         Assert.Same(storage1, storage2);
         Assert.Same(env1, env2);
@@ -113,5 +116,6 @@ public class DependencyInjectionTests
         Assert.Same(rootService1, rootService2);
         Assert.Same(importService1, importService2);
         Assert.Same(movieRepo1, movieRepo2);
+        Assert.Same(updateService1, updateService2);
     }
 }

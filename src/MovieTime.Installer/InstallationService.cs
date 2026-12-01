@@ -142,18 +142,23 @@ public sealed class InstallationService
     private static async Task CloseRunningProcessesAsync(CancellationToken cancellationToken)
     {
         string[] targetProcessNames = { "MovieTime.App", "River" };
+        bool killedOrClosedAny = false;
         foreach (var procName in targetProcessNames)
         {
             var processes = Process.GetProcessesByName(procName);
             foreach (var p in processes)
             {
+                killedOrClosedAny = true;
                 try
                 {
-                    p.CloseMainWindow();
-                    if (!p.WaitForExit(2000))
+                    if (!p.HasExited)
                     {
-                        p.Kill();
-                        await p.WaitForExitAsync(cancellationToken);
+                        p.CloseMainWindow();
+                        if (!p.WaitForExit(4500) && !p.HasExited)
+                        {
+                            p.Kill();
+                            await p.WaitForExitAsync(cancellationToken);
+                        }
                     }
                 }
                 catch
@@ -165,6 +170,11 @@ public sealed class InstallationService
                     p.Dispose();
                 }
             }
+        }
+
+        if (killedOrClosedAny)
+        {
+            await Task.Delay(350, cancellationToken);
         }
     }
 
@@ -283,7 +293,9 @@ public sealed class InstallationService
             var defaultExe = Path.Combine(defaultPath, "MovieTime.App.exe");
             if (File.Exists(defaultExe))
             {
-                return (true, defaultPath, "1.2.2");
+                var verInfo = FileVersionInfo.GetVersionInfo(defaultExe);
+                var detectedVer = SanitizeVersion(verInfo.ProductVersion ?? verInfo.FileVersion) ?? "1.2.3";
+                return (true, defaultPath, detectedVer);
             }
         }
         catch
@@ -294,8 +306,31 @@ public sealed class InstallationService
         return (false, null, null);
     }
 
+    public static string GetPackageVersion()
+    {
+        var attr = Assembly.GetExecutingAssembly()
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>();
+        var sanitized = SanitizeVersion(attr?.InformationalVersion);
+        if (!string.IsNullOrEmpty(sanitized))
+        {
+            return sanitized;
+        }
+
+        var v = Assembly.GetExecutingAssembly().GetName().Version;
+        return v != null ? $"{v.Major}.{v.Minor}.{v.Build}" : "1.2.3";
+    }
+
+    private static string? SanitizeVersion(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        int plusIdx = raw.IndexOf('+');
+        var cleaned = plusIdx > 0 ? raw[..plusIdx] : raw;
+        return cleaned.Trim().TrimStart('v', 'V');
+    }
+
     private static void RegisterUninstallInfo(string installDir, string uninstallerPath, string appIcon)
     {
+        var packageVersion = GetPackageVersion();
         try
         {
             const string subKeyName = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\River";
@@ -303,7 +338,7 @@ public sealed class InstallationService
             using var key = baseKey.CreateSubKey(subKeyName, writable: true);
 
             key.SetValue("DisplayName", "River");
-            key.SetValue("DisplayVersion", "1.2.3");
+            key.SetValue("DisplayVersion", packageVersion);
             key.SetValue("Publisher", "Ali Nematollahi");
             key.SetValue("DisplayIcon", $"\"{appIcon}\",0");
             key.SetValue("InstallLocation", installDir);
@@ -337,7 +372,7 @@ public sealed class InstallationService
             {
                 using var cuKey = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\River", writable: true);
                 cuKey.SetValue("DisplayName", "River");
-                cuKey.SetValue("DisplayVersion", "1.2.3");
+                cuKey.SetValue("DisplayVersion", packageVersion);
                 cuKey.SetValue("Publisher", "Ali Nematollahi");
                 cuKey.SetValue("DisplayIcon", $"\"{appIcon}\",0");
                 cuKey.SetValue("InstallLocation", installDir);

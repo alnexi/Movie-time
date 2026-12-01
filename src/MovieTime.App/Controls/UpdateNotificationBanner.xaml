@@ -1,0 +1,146 @@
+<UserControl
+    x:Class="MovieTime.App.Controls.UpdateNotificationBanner"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:vm="using:MovieTime.App.ViewModels"
+    mc:Ignorable="d"
+    d:DataContext="{d:DesignInstance Type=vm:UpdateNotificationViewModel}">
+
+    <Grid Visibility="{x:Bind ViewModel.IsVisible, Mode=OneWay}"
+          Width="410"
+          HorizontalAlignment="Right"
+          VerticalAlignment="Bottom"
+          Margin="0,0,28,28">
+
+        <!-- Soft Drop Shadow Halo -->
+        <Border CornerRadius="20"
+                Background="#68000000"
+                Margin="-3,-3,-3,-5" />
+
+        <!-- Liquid Glass Elevated Surface -->
+        <Border CornerRadius="18"
+                Background="{ThemeResource AppSurfaceElevatedBrush}"
+                BorderBrush="{ThemeResource AppBorderBrush}"
+                BorderThickness="1"
+                Padding="20,18">
+            <StackPanel Spacing="12">
+
+                <!-- Header Row: Icon + Version Title + Status Badge -->
+                <Grid ColumnDefinitions="Auto,*,Auto">
+                    <Border Grid.Column="0"
+                            Width="36"
+                            Height="36"
+                            CornerRadius="12"
+                            Background="{ThemeResource AppGlassFillBrush}"
+                            BorderBrush="{ThemeResource AppBorderBrush}"
+                            BorderThickness="1"
+                            Margin="0,0,12,0">
+                        <FontIcon Glyph="&#xE895;"
+                                  FontSize="16"
+                                  Foreground="{ThemeResource AppTextPrimaryBrush}" />
+                    </Border>
+
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                        <TextBlock Text="{x:Bind ViewModel.TitleText, Mode=OneWay}"
+                                   FontSize="14"
+                                   FontWeight="Bold"
+                                   Foreground="{ThemeResource AppTextPrimaryBrush}"
+                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{x:Bind ViewModel.VersionComparisonText, Mode=OneWay}"
+                                   FontSize="12"
+                                   Foreground="{ThemeResource AppTextSecondaryBrush}" />
+                    </StackPanel>
+
+                    <Border Grid.Column="2"
+                            Background="#2030D158"
+                            BorderBrush="#3530D158"
+                            BorderThickness="1"
+                            CornerRadius="10"
+                            Padding="8,3"
+                            VerticalAlignment="Top"
+                            Visibility="{x:Bind ViewModel.IsAlreadyDownloaded, Mode=OneWay}">
+                        <TextBlock Text="Ready"
+                                   FontSize="11"
+                                   FontWeight="SemiBold"
+                                   Foreground="#30D158" />
+                    </Border>
+                </Grid>
+
+                <!-- Meta Line: Release Date + Size + Download State -->
+                <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Grid.Column="0"
+                               Text="{x:Bind ViewModel.ReleaseMetaText, Mode=OneWay}"
+                               FontSize="11"
+                               Foreground="{ThemeResource AppTextTertiaryBrush}"
+                               VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1"
+                               Text="{x:Bind ViewModel.DownloadStatusBadgeText, Mode=OneWay}"
+                               FontSize="11"
+                               FontWeight="SemiBold"
+                               Foreground="{ThemeResource AppAccentSecondaryBrush}"
+                               VerticalAlignment="Center" />
+                </Grid>
+
+                <!-- Compact Scrollable Release Notes -->
+                <Border Background="{ThemeResource AppSurfaceSubtleBrush}"
+                        BorderBrush="{ThemeResource AppBorderSubtleBrush}"
+                        BorderThickness="1"
+                        CornerRadius="12"
+                        Padding="12,10">
+                    <ScrollViewer MaxHeight="110"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled">
+                        <TextBlock Text="{x:Bind ViewModel.ReleaseNotesText, Mode=OneWay}"
+                                   FontSize="12"
+                                   Foreground="{ThemeResource AppTextSecondaryBrush}"
+                                   TextWrapping="Wrap"
+                                   LineHeight="18" />
+                    </ScrollViewer>
+                </Border>
+
+                <!-- Action Buttons: Update Now | Later | Skip This Version -->
+                <Grid ColumnDefinitions="Auto,*,Auto,Auto" Margin="0,2,0,0">
+                    <Button Grid.Column="0"
+                            Command="{x:Bind ViewModel.SkipVersionCommand, Mode=OneWay}"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            CornerRadius="12"
+                            Padding="8,7"
+                            Foreground="{ThemeResource AppTextTertiaryBrush}"
+                            FontSize="12">
+                        <TextBlock Text="Skip This Version" />
+                    </Button>
+
+                    <Button Grid.Column="2"
+                            Command="{x:Bind ViewModel.LaterCommand, Mode=OneWay}"
+                            Background="{ThemeResource AppButtonSecondaryBackgroundBrush}"
+                            Foreground="{ThemeResource AppButtonSecondaryForegroundBrush}"
+                            BorderBrush="{ThemeResource AppBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="14"
+                            Padding="14,7"
+                            FontSize="12"
+                            FontWeight="Medium"
+                            Margin="0,0,8,0">
+                        <TextBlock Text="Later" />
+                    </Button>
+
+                    <Button Grid.Column="3"
+                            Command="{x:Bind ViewModel.UpdateNowCommand, Mode=OneWay}"
+                            Background="{ThemeResource AppButtonPrimaryBackgroundBrush}"
+                            Foreground="{ThemeResource AppButtonPrimaryForegroundBrush}"
+                            BorderThickness="0"
+                            CornerRadius="14"
+                            Padding="16,7"
+                            FontSize="12"
+                            FontWeight="SemiBold">
+                        <TextBlock Text="{x:Bind ViewModel.PrimaryButtonText, Mode=OneWay}" />
+                    </Button>
+                </Grid>
+
+            </StackPanel>
+        </Border>
+    </Grid>
+</UserControl>

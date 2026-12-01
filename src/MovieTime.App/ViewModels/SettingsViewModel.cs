@@ -3,27 +3,33 @@ using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Input;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using MovieTime.App.Common;
+using MovieTime.Core;
 using MovieTime.Core.Library;
 using MovieTime.Core.Library.Models;
 using MovieTime.Core.Theme;
+using MovieTime.Core.Updates;
 
 namespace MovieTime.App.ViewModels;
 
 /// <summary>
 /// ViewModel managing the Settings and Multi-Drive MLibrary management system,
-/// as well as the Celestial Pixel Dither theme experience.
+/// the Celestial Pixel Dither theme experience, and native Software Updates.
 /// </summary>
-public sealed class SettingsViewModel : ObservableObject
+public sealed class SettingsViewModel : ObservableObject, IDisposable
 {
     private readonly IMLibraryManagerService _libraryManager;
     private readonly IThemeManagerService? _themeManager;
     private readonly MovieTime.Core.Library.ILibraryAutoSyncService? _autoSyncService;
+    private readonly IUpdateService? _updateService;
+    private readonly IUpdateApplicationLifecycle? _updateLifecycle;
+    private readonly IDispatcherService? _dispatcher;
     private readonly ILogger<SettingsViewModel> _logger;
 
-    private int _selectedTabIndex = 0; // 0 = General / Storage, 1 = Theme Experience
+    private int _selectedTabIndex = 0; // 0 = General / Storage, 1 = Theme Experience, 2 = Software Updates
     private bool _isLoading;
     private bool _isScanning;
     private bool _isAddDialogOpen;
@@ -31,6 +37,11 @@ public sealed class SettingsViewModel : ObservableObject
     private string? _statusMessage;
     private DriveStorageInfo? _selectedDrive;
     private MLibraryRegistrationPreview? _currentPreview;
+
+    private UpdateStateSnapshot _updateState = new();
+    private bool _isInstallConfirmationOpen;
+    private bool _autoOpenConfirmationAfterDownload;
+    private bool _disposed;
 
     public event Action<string>? NavigationRequested;
 
@@ -45,15 +56,18 @@ public sealed class SettingsViewModel : ObservableObject
             {
                 OnPropertyChanged(nameof(IsGeneralTabSelected));
                 OnPropertyChanged(nameof(IsThemeTabSelected));
+                OnPropertyChanged(nameof(IsUpdatesTabSelected));
             }
         }
     }
 
     public bool IsGeneralTabSelected => _selectedTabIndex == 0;
     public bool IsThemeTabSelected => _selectedTabIndex == 1;
+    public bool IsUpdatesTabSelected => _selectedTabIndex == 2;
 
     public ICommand SelectGeneralTabCommand { get; }
     public ICommand SelectThemeTabCommand { get; }
+    public ICommand SelectUpdatesTabCommand { get; }
 
     public double CurrentThemeValue => _themeManager?.CurrentThemeValue ?? 1.0;
     public AppThemeMode CurrentThemeMode => _themeManager?.CurrentMode ?? AppThemeMode.Night;
@@ -218,10 +232,194 @@ public sealed class SettingsViewModel : ObservableObject
     public ICommand NavigateHomeCommand { get; }
     public ICommand NavigateMoviesCommand { get; }
 
+    // ================= SOFTWARE UPDATES PROPERTIES & COMMANDS =================
+
+    public bool AutoCheckForUpdates
+    {
+        get => _updateState.AutoCheckEnabled;
+        set
+        {
+            if (_updateService != null && _updateState.AutoCheckEnabled != value)
+            {
+                _ = _updateService.SetAutoCheckEnabledAsync(value);
+            }
+        }
+    }
+
+    public string CurrentInstalledVersionText => $"River v{_updateState.CurrentVersion}";
+
+    public string LastUpdateCheckDisplay
+    {
+        get
+        {
+            var dt = _updateState.LastCheckedUtc ?? _updateState.LastSuccessfulCheckUtc;
+            if (!dt.HasValue)
+            {
+                return "Not checked yet";
+            }
+
+            var local = dt.Value.ToLocalTime();
+            var today = DateTimeOffset.Now.Date;
+            if (local.Date == today)
+            {
+                return $"Today at {local:h:mm tt}";
+            }
+            if (local.Date == today.AddDays(-1))
+            {
+                return $"Yesterday at {local:h:mm tt}";
+            }
+            return local.ToString("MMM d, yyyy 'at' h:mm tt");
+        }
+    }
+
+    public UpdateStatus UpdateStatus => _updateState.Status;
+
+    public string UpdateStatusLabel => _updateState.Status switch
+    {
+        UpdateStatus.UpToDate => "Up to date",
+        UpdateStatus.UpdateAvailable => "Update available",
+        UpdateStatus.Checking => "Checking",
+        UpdateStatus.Downloading => "Downloading",
+        UpdateStatus.Verifying => "Verifying",
+        UpdateStatus.ReadyToInstall => "Ready to install",
+        UpdateStatus.InstallationInitiated => "Installation initiated",
+        UpdateStatus.Failed => "Failed",
+        UpdateStatus.Offline => "Offline",
+        _ => "Up to date"
+    };
+
+    public string UpdateStatusDescription => _updateState.StatusMessage ?? "You are running the latest stable version of River.";
+
+    public bool IsUpdateStatusUpToDate => _updateState.Status == UpdateStatus.UpToDate;
+    public bool IsUpdateStatusAvailable => _updateState.Status == UpdateStatus.UpdateAvailable;
+    public bool IsUpdateStatusChecking => _updateState.Status == UpdateStatus.Checking;
+    public bool IsUpdateStatusDownloading => _updateState.Status == UpdateStatus.Downloading;
+    public bool IsUpdateStatusVerifying => _updateState.Status == UpdateStatus.Verifying;
+    public bool IsUpdateStatusReadyToInstall => _updateState.Status == UpdateStatus.ReadyToInstall;
+    public bool IsUpdateStatusInitiated => _updateState.Status == UpdateStatus.InstallationInitiated;
+    public bool IsUpdateStatusFailed => _updateState.Status == UpdateStatus.Failed;
+    public bool IsUpdateStatusOffline => _updateState.Status == UpdateStatus.Offline;
+
+    public bool HasUpdateAvailableBadge => _updateState.AvailableRelease != null && !_updateState.IsSkippedAvailableVersion;
+    public bool HasAvailableRelease => _updateState.AvailableRelease != null;
+
+    public string AvailableVersionText => _updateState.AvailableRelease != null
+        ? $"v{_updateState.AvailableRelease.Version.NormalizedVersion}"
+        : string.Empty;
+
+    public string AvailableReleaseDateText => _updateState.AvailableRelease != null
+        ? $"Published {_updateState.AvailableRelease.PublishedAtUtc.ToLocalTime():MMM d, yyyy}"
+        : string.Empty;
+
+    public string AvailableInstallerSizeText => _updateState.AvailableRelease is { InstallerSizeBytes: > 0 }
+        ? ReleaseNotesFormatter.FormatBytes(_updateState.AvailableRelease.InstallerSizeBytes)
+        : "Size unavailable";
+
+    public string AvailableReleaseNotesText =>
+        ReleaseNotesFormatter.FormatForDisplay(_updateState.AvailableRelease?.ReleaseNotes);
+
+    public bool IsAvailableVersionSkipped => _updateState.IsSkippedAvailableVersion;
+    public bool HasSkippedVersion => !string.IsNullOrWhiteSpace(_updateState.SkippedVersion);
+    public string SkippedVersionDisplay => HasSkippedVersion ? $"Skipped v{_updateState.SkippedVersion}" : string.Empty;
+
+    public double DownloadProgressPercent =>
+        Math.Clamp((_updateState.DownloadProgress?.ProgressRatio ?? 0.0) * 100.0, 0.0, 100.0);
+
+    public string DownloadPercentageText => $"{(int)Math.Round(DownloadProgressPercent)}%";
+
+    public string DownloadBytesText
+    {
+        get
+        {
+            var prog = _updateState.DownloadProgress;
+            if (prog == null) return string.Empty;
+            var downloaded = ReleaseNotesFormatter.FormatBytes(prog.BytesDownloaded);
+            return prog.TotalBytes is > 0
+                ? $"{downloaded} / {ReleaseNotesFormatter.FormatBytes(prog.TotalBytes.Value)}"
+                : downloaded;
+        }
+    }
+
+    public string DownloadSpeedText =>
+        ReleaseNotesFormatter.FormatSpeed(_updateState.DownloadProgress?.BytesPerSecond ?? 0.0);
+
+    public string DownloadEtaText =>
+        ReleaseNotesFormatter.FormatRemainingTime(_updateState.DownloadProgress?.EstimatedRemaining);
+
+    public bool CanCheckForUpdates =>
+        _updateService != null &&
+        _updateState.Status != UpdateStatus.Checking &&
+        _updateState.Status != UpdateStatus.Downloading &&
+        _updateState.Status != UpdateStatus.Verifying &&
+        _updateState.Status != UpdateStatus.InstallationInitiated;
+
+    public bool ShowDownloadButton =>
+        _updateState.AvailableRelease != null &&
+        (_updateState.Status == UpdateStatus.UpdateAvailable || _updateState.Status == UpdateStatus.Failed);
+
+    public bool ShowSkipButton =>
+        _updateState.AvailableRelease != null &&
+        !_updateState.IsSkippedAvailableVersion &&
+        _updateState.Status != UpdateStatus.Downloading &&
+        _updateState.Status != UpdateStatus.Verifying &&
+        _updateState.Status != UpdateStatus.InstallationInitiated;
+
+    public bool ShowInstallButton =>
+        _updateState.AvailableRelease != null &&
+        _updateState.Status == UpdateStatus.ReadyToInstall &&
+        _updateState.IsDownloadedAndVerified;
+
+    public bool ShowRetryButton =>
+        _updateState.Status == UpdateStatus.Failed || _updateState.Status == UpdateStatus.Offline;
+
+    public string VerificationChecksumDisplay
+    {
+        get
+        {
+            var v = _updateState.VerificationResult;
+            if (v == null || !v.IsValid || string.IsNullOrEmpty(v.CalculatedSha256))
+            {
+                return string.Empty;
+            }
+            var shortHash = v.CalculatedSha256.Length >= 16
+                ? $"{v.CalculatedSha256[..16]}..."
+                : v.CalculatedSha256;
+            return $"SHA-256 Verified ({shortHash})";
+        }
+    }
+
+    public string AuthenticodeStatusNote
+    {
+        get
+        {
+            var v = _updateState.VerificationResult;
+            if (v == null) return string.Empty;
+            return v.SignatureStatus == AuthenticodeStatus.Valid
+                ? "Publisher Authenticode signature verified."
+                : "Integrity verified via SHA-256 against official GitHub release (Authenticode certificate not configured).";
+        }
+    }
+
+    public bool IsInstallConfirmationOpen
+    {
+        get => _isInstallConfirmationOpen;
+        set => SetProperty(ref _isInstallConfirmationOpen, value);
+    }
+
+    public ICommand CheckForUpdatesCommand { get; }
+    public ICommand DownloadUpdateCommand { get; }
+    public ICommand CancelDownloadCommand { get; }
+    public ICommand SkipUpdateVersionCommand { get; }
+    public ICommand ClearSkippedVersionCommand { get; }
+    public ICommand RetryUpdateCommand { get; }
+    public ICommand OpenInstallConfirmationCommand { get; }
+    public ICommand CancelInstallConfirmationCommand { get; }
+    public ICommand ConfirmInstallUpdateCommand { get; }
+
     public SettingsViewModel(
         IMLibraryManagerService libraryManager,
         ILogger<SettingsViewModel>? logger)
-        : this(libraryManager, null, null, logger)
+        : this(libraryManager, null, null, null, null, null, logger)
     {
     }
 
@@ -229,19 +427,26 @@ public sealed class SettingsViewModel : ObservableObject
         IMLibraryManagerService libraryManager,
         IThemeManagerService? themeManager,
         ILogger<SettingsViewModel>? logger)
-        : this(libraryManager, themeManager, null, logger)
+        : this(libraryManager, themeManager, null, null, null, null, logger)
     {
     }
 
+    [ActivatorUtilitiesConstructor]
     public SettingsViewModel(
         IMLibraryManagerService libraryManager,
         IThemeManagerService? themeManager = null,
         MovieTime.Core.Library.ILibraryAutoSyncService? autoSyncService = null,
+        IUpdateService? updateService = null,
+        IUpdateApplicationLifecycle? updateLifecycle = null,
+        IDispatcherService? dispatcher = null,
         ILogger<SettingsViewModel>? logger = null)
     {
         _libraryManager = libraryManager ?? throw new ArgumentNullException(nameof(libraryManager));
         _themeManager = themeManager;
         _autoSyncService = autoSyncService;
+        _updateService = updateService;
+        _updateLifecycle = updateLifecycle;
+        _dispatcher = dispatcher;
         _logger = logger ?? NullLogger<SettingsViewModel>.Instance;
 
         if (_autoSyncService != null)
@@ -262,12 +467,39 @@ public sealed class SettingsViewModel : ObservableObject
         ScanSingleLibraryCommand = new AsyncRelayCommand<int>(ScanSingleLibraryAsync);
         SelectGeneralTabCommand = new RelayCommand(() => SelectedTabIndex = 0);
         SelectThemeTabCommand = new RelayCommand(() => SelectedTabIndex = 1);
+        SelectUpdatesTabCommand = new RelayCommand(() => SelectedTabIndex = 2);
         NavigateHomeCommand = new RelayCommand(() => NavigationRequested?.Invoke("Home"));
         NavigateMoviesCommand = new RelayCommand(() => NavigationRequested?.Invoke("Movies"));
 
         SetDayThemeCommand = new RelayCommand(() => _themeManager?.SetThemeValue(0.0));
         SetTwilightThemeCommand = new RelayCommand(() => _themeManager?.SetThemeValue(0.5));
         SetNightThemeCommand = new RelayCommand(() => _themeManager?.SetThemeValue(1.0));
+
+        CheckForUpdatesCommand = new AsyncRelayCommand(CheckForUpdatesAsync);
+        DownloadUpdateCommand = new AsyncRelayCommand(DownloadUpdateAsync);
+        CancelDownloadCommand = new RelayCommand(() =>
+        {
+            _autoOpenConfirmationAfterDownload = false;
+            _updateService?.CancelDownload();
+        });
+        SkipUpdateVersionCommand = new AsyncRelayCommand(async () =>
+        {
+            if (_updateService != null) await _updateService.SkipAvailableVersionAsync();
+        });
+        ClearSkippedVersionCommand = new AsyncRelayCommand(async () =>
+        {
+            if (_updateService != null) await _updateService.ClearSkippedVersionAsync();
+        });
+        RetryUpdateCommand = new AsyncRelayCommand(RetryUpdateAsync);
+        OpenInstallConfirmationCommand = new RelayCommand(() =>
+        {
+            if (ShowInstallButton)
+            {
+                IsInstallConfirmationOpen = true;
+            }
+        });
+        CancelInstallConfirmationCommand = new RelayCommand(() => IsInstallConfirmationOpen = false);
+        ConfirmInstallUpdateCommand = new AsyncRelayCommand(ConfirmInstallUpdateAsync);
 
         if (_themeManager != null)
         {
@@ -280,6 +512,150 @@ public sealed class SettingsViewModel : ObservableObject
                 OnPropertyChanged(nameof(ThemePercentageInt));
                 OnPropertyChanged(nameof(ThemePercentageText));
             };
+        }
+
+        if (_updateService != null)
+        {
+            _updateState = _updateService.CurrentState;
+            _updateService.StateChanged += OnUpdateStateChanged;
+        }
+    }
+
+    public async Task StartUpdateWorkflowFromNotificationAsync()
+    {
+        SelectedTabIndex = 2;
+
+        if (_updateService == null)
+        {
+            return;
+        }
+
+        var state = _updateService.CurrentState;
+        if (state.Status == UpdateStatus.ReadyToInstall && state.IsDownloadedAndVerified)
+        {
+            IsInstallConfirmationOpen = true;
+            return;
+        }
+
+        if (state.AvailableRelease != null &&
+            state.Status != UpdateStatus.Downloading &&
+            state.Status != UpdateStatus.Verifying)
+        {
+            _autoOpenConfirmationAfterDownload = true;
+            await _updateService.DownloadUpdateAsync();
+        }
+    }
+
+    private async Task CheckForUpdatesAsync()
+    {
+        if (_updateService == null) return;
+        await _updateService.CheckForUpdatesAsync(isManual: true);
+    }
+
+    private async Task DownloadUpdateAsync()
+    {
+        if (_updateService == null) return;
+        _autoOpenConfirmationAfterDownload = false;
+        await _updateService.DownloadUpdateAsync();
+    }
+
+    private async Task RetryUpdateAsync()
+    {
+        if (_updateService == null) return;
+        var current = _updateService.CurrentState;
+        if (current.AvailableRelease != null && !current.IsDownloadedAndVerified)
+        {
+            await _updateService.DownloadUpdateAsync();
+        }
+        else
+        {
+            await _updateService.CheckForUpdatesAsync(isManual: true);
+        }
+    }
+
+    private async Task ConfirmInstallUpdateAsync()
+    {
+        IsInstallConfirmationOpen = false;
+        if (_updateService == null) return;
+
+        await _updateService.InstallVerifiedUpdateAsync(
+            prepareForShutdownAsync: _updateLifecycle != null ? _updateLifecycle.PrepareForInstallerLaunchAsync : null,
+            requestAppShutdown: _updateLifecycle != null ? _updateLifecycle.RequestGracefulShutdown : null);
+    }
+
+    private void OnUpdateStateChanged(UpdateStateSnapshot snapshot)
+    {
+        void Apply()
+        {
+            _updateState = snapshot;
+            OnPropertyChanged(nameof(AutoCheckForUpdates));
+            OnPropertyChanged(nameof(CurrentInstalledVersionText));
+            OnPropertyChanged(nameof(LastUpdateCheckDisplay));
+            OnPropertyChanged(nameof(UpdateStatus));
+            OnPropertyChanged(nameof(UpdateStatusLabel));
+            OnPropertyChanged(nameof(UpdateStatusDescription));
+            OnPropertyChanged(nameof(IsUpdateStatusUpToDate));
+            OnPropertyChanged(nameof(IsUpdateStatusAvailable));
+            OnPropertyChanged(nameof(IsUpdateStatusChecking));
+            OnPropertyChanged(nameof(IsUpdateStatusDownloading));
+            OnPropertyChanged(nameof(IsUpdateStatusVerifying));
+            OnPropertyChanged(nameof(IsUpdateStatusReadyToInstall));
+            OnPropertyChanged(nameof(IsUpdateStatusInitiated));
+            OnPropertyChanged(nameof(IsUpdateStatusFailed));
+            OnPropertyChanged(nameof(IsUpdateStatusOffline));
+            OnPropertyChanged(nameof(HasUpdateAvailableBadge));
+            OnPropertyChanged(nameof(HasAvailableRelease));
+            OnPropertyChanged(nameof(AvailableVersionText));
+            OnPropertyChanged(nameof(AvailableReleaseDateText));
+            OnPropertyChanged(nameof(AvailableInstallerSizeText));
+            OnPropertyChanged(nameof(AvailableReleaseNotesText));
+            OnPropertyChanged(nameof(IsAvailableVersionSkipped));
+            OnPropertyChanged(nameof(HasSkippedVersion));
+            OnPropertyChanged(nameof(SkippedVersionDisplay));
+            OnPropertyChanged(nameof(DownloadProgressPercent));
+            OnPropertyChanged(nameof(DownloadPercentageText));
+            OnPropertyChanged(nameof(DownloadBytesText));
+            OnPropertyChanged(nameof(DownloadSpeedText));
+            OnPropertyChanged(nameof(DownloadEtaText));
+            OnPropertyChanged(nameof(CanCheckForUpdates));
+            OnPropertyChanged(nameof(ShowDownloadButton));
+            OnPropertyChanged(nameof(ShowSkipButton));
+            OnPropertyChanged(nameof(ShowInstallButton));
+            OnPropertyChanged(nameof(ShowRetryButton));
+            OnPropertyChanged(nameof(VerificationChecksumDisplay));
+            OnPropertyChanged(nameof(AuthenticodeStatusNote));
+
+            if (_autoOpenConfirmationAfterDownload)
+            {
+                if (snapshot.Status == UpdateStatus.ReadyToInstall && snapshot.IsDownloadedAndVerified)
+                {
+                    _autoOpenConfirmationAfterDownload = false;
+                    IsInstallConfirmationOpen = true;
+                }
+                else if (snapshot.Status == UpdateStatus.Failed || snapshot.Status == UpdateStatus.UpdateAvailable)
+                {
+                    _autoOpenConfirmationAfterDownload = false;
+                }
+            }
+        }
+
+        if (_dispatcher != null)
+        {
+            _dispatcher.RunOnUi(Apply);
+        }
+        else
+        {
+            Apply();
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        if (_updateService != null)
+        {
+            _updateService.StateChanged -= OnUpdateStateChanged;
         }
     }
 

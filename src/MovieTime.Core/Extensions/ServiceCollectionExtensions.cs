@@ -82,6 +82,44 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Artwork.IArtworkStorageService, Artwork.ArtworkStorageService>();
         services.AddSingleton<Artwork.IArtworkPipelineService, Artwork.ArtworkPipelineService>();
 
+        // Native automatic update system services
+        services.AddSingleton<Updates.IUpdateSettingsService>(sp =>
+        {
+            var storage = sp.GetRequiredService<IStoragePathService>();
+            var logger = sp.GetService<ILoggerFactory>()?.CreateLogger<Updates.UpdateSettingsService>();
+            return new Updates.UpdateSettingsService(storage, logger);
+        });
+        services.AddSingleton<Updates.IGitHubReleaseClient>(sp =>
+        {
+            var logger = sp.GetService<ILoggerFactory>()?.CreateLogger<Updates.GitHubReleaseClient>();
+            return new Updates.GitHubReleaseClient(null, logger);
+        });
+        services.AddSingleton<Updates.IInstallerDownloadService>(sp =>
+        {
+            var storage = sp.GetRequiredService<IStoragePathService>();
+            var logger = sp.GetService<ILoggerFactory>()?.CreateLogger<Updates.InstallerDownloadService>();
+            return new Updates.InstallerDownloadService(storage, null, logger);
+        });
+        services.AddSingleton<Updates.IInstallerVerifier>(sp =>
+        {
+            var releaseClient = sp.GetRequiredService<Updates.IGitHubReleaseClient>();
+            var authenticode = sp.GetService<Updates.IAuthenticodeInspector>();
+            var logger = sp.GetService<ILoggerFactory>()?.CreateLogger<Updates.Sha256InstallerVerifier>();
+            return new Updates.Sha256InstallerVerifier(releaseClient, authenticode, logger);
+        });
+        services.AddSingleton<Updates.IInstallerLauncher, Updates.FallbackInstallerLauncher>();
+        services.AddSingleton<Updates.IUpdateService>(sp =>
+        {
+            var settings = sp.GetRequiredService<Updates.IUpdateSettingsService>();
+            var releaseClient = sp.GetRequiredService<Updates.IGitHubReleaseClient>();
+            var downloader = sp.GetRequiredService<Updates.IInstallerDownloadService>();
+            var verifier = sp.GetRequiredService<Updates.IInstallerVerifier>();
+            var launcher = sp.GetRequiredService<Updates.IInstallerLauncher>();
+            var env = sp.GetRequiredService<IAppEnvironment>();
+            var logger = sp.GetService<ILoggerFactory>()?.CreateLogger<Updates.UpdateService>();
+            return new Updates.UpdateService(settings, releaseClient, downloader, verifier, launcher, env, logger);
+        });
+
         return services;
     }
 

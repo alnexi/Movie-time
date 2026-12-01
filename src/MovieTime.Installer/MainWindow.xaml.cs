@@ -24,25 +24,30 @@ public partial class MainWindow : Window
     private InstallationOptions _options = new();
     private CancellationTokenSource? _cts;
     private readonly bool _isUpgrade;
+    private readonly bool _autoStartUpgrade;
 
-    public MainWindow()
+    public MainWindow(bool autoStartUpgrade = false)
     {
         InitializeComponent();
+
+        var packageVersion = InstallationService.GetPackageVersion();
+        SetupVersionBadgeText.Text = $"v{packageVersion} Setup";
 
         var existing = InstallationService.DetectExistingInstallation();
         if (existing.IsInstalled && !string.IsNullOrEmpty(existing.InstallPath))
         {
             _isUpgrade = true;
+            _autoStartUpgrade = autoStartUpgrade;
             _options.InstallPath = existing.InstallPath;
             PathTextBox.Text = existing.InstallPath;
 
             WelcomeTitleText.Text = "Upgrade River";
-            WelcomeSubtitleText.Text = $"Upgrade to v1.2.3 (Current: v{existing.Version})";
-            WelcomeDescText.Text = $"An existing River installation was detected at {existing.InstallPath}.\n\nRiver will be upgraded seamlessly to version 1.2.3. All your movies, TV shows, watch progress, and settings will remain untouched and safe.";
+            WelcomeSubtitleText.Text = $"Upgrade to v{packageVersion} (Current: v{existing.Version})";
+            WelcomeDescText.Text = $"An existing River installation was detected at {existing.InstallPath}.\n\nRiver will be upgraded seamlessly to version {packageVersion}. All your movies, TV shows, watch progress, and settings will remain untouched and safe.";
             QuickInstallButton.Content = "Upgrade River Now";
 
             FinishTitleText.Text = "Upgrade Complete!";
-            FinishSubtitleText.Text = "River has been successfully upgraded to v1.2.3 with all library data preserved.";
+            FinishSubtitleText.Text = $"River has been successfully upgraded to v{packageVersion} with all library data preserved.";
         }
         else
         {
@@ -51,6 +56,11 @@ public partial class MainWindow : Window
 
         UpdateDriveSpace(PathTextBox.Text);
         ShowStep(InstallerStep.Welcome);
+
+        if (_autoStartUpgrade && _isUpgrade)
+        {
+            Loaded += async (_, _) => await RunInstallationAsync();
+        }
     }
 
     private void ShowStep(InstallerStep step)
