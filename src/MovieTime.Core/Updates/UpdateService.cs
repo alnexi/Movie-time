@@ -789,9 +789,16 @@ public sealed class UpdateService : IUpdateService
         catch (IOException ioEx)
         {
             _logger.LogWarning(ioEx, "I/O failure while downloading installer.");
-            SetFailedDownloadState(targetRelease, ioEx.Message.Contains("disk space", StringComparison.OrdinalIgnoreCase)
+            bool exposeDetail = ioEx.Message.Contains("disk space", StringComparison.OrdinalIgnoreCase) ||
+                                ioEx.Message.StartsWith("Download incomplete:", StringComparison.OrdinalIgnoreCase);
+            SetFailedDownloadState(targetRelease, exposeDetail
                 ? ioEx.Message
                 : "Download was interrupted or failed to save cleanly. You can retry when ready.");
+        }
+        catch (InvalidOperationException opEx) when (opEx.Message.StartsWith("Failed to download installer", StringComparison.OrdinalIgnoreCase))
+        {
+            _logger.LogWarning(opEx, "HTTP failure while downloading installer.");
+            SetFailedDownloadState(targetRelease, opEx.Message);
         }
         catch (Exception ex)
         {

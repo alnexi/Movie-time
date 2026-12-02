@@ -15,6 +15,9 @@ namespace MovieTime.App.Services;
 public sealed class WindowsAuthenticodeInspector : IAuthenticodeInspector
 {
     private const int ErrorSuccess = 0;
+    private const int TrustEProviderUnknown = unchecked((int)0x800B0001);
+    private const int TrustEActionUnknown = unchecked((int)0x800B0002);
+    private const int TrustESubjectFormUnknown = unchecked((int)0x800B0003);
     private const int TrustENoSignature = unchecked((int)0x800B0100);
     private const int TrustEBadDigest = unchecked((int)0x80096010);
     private const int TrustEExplicitDistrust = unchecked((int)0x800B0111);
@@ -82,6 +85,8 @@ public sealed class WindowsAuthenticodeInspector : IAuthenticodeInspector
             {
                 ErrorSuccess => (AuthenticodeStatus.Valid, "Valid Authenticode signature verified by Windows."),
                 TrustENoSignature => (AuthenticodeStatus.NotSigned, "Unsigned binary (code-signing certificate is not configured on repository builds)."),
+                TrustEProviderUnknown or TrustEActionUnknown or TrustESubjectFormUnknown =>
+                    (AuthenticodeStatus.NotChecked, $"Authenticode trust provider unavailable for inspection (0x{result:X8})."),
                 TrustEExplicitDistrust or TrustESubjectNotTrusted or CertERevoked or CertEUntrustedRoot =>
                     (AuthenticodeStatus.UntrustedPublisher, $"Windows reported an untrusted or revoked signature (0x{result:X8})."),
                 TrustEBadDigest =>
@@ -102,10 +107,11 @@ public sealed class WindowsAuthenticodeInspector : IAuthenticodeInspector
         }
     }
 
+    // Do not combine [MarshalAs(UnmanagedType.LPStruct)] with 'ref Guid': ref Guid already passes GUID*.
     [DllImport("wintrust.dll", ExactSpelling = true, SetLastError = false, CharSet = CharSet.Unicode)]
     private static extern int WinVerifyTrust(
         IntPtr hwnd,
-        [MarshalAs(UnmanagedType.LPStruct)] ref Guid pgActionID,
+        ref Guid pgActionID,
         ref WINTRUST_DATA pWVTData);
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]

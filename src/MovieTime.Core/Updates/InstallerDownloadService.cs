@@ -65,10 +65,11 @@ public sealed class InstallerDownloadService : IInstallerDownloadService, IDispo
     {
         ArgumentNullException.ThrowIfNull(release);
 
-        if (!UpdateSecurityPolicy.IsValidOfficialAssetUrl(release.InstallerDownloadUrl, release.InstallerAssetName))
+        if (!string.Equals(release.InstallerAssetName, UpdateSecurityPolicy.ExpectedInstallerFileName, StringComparison.OrdinalIgnoreCase) ||
+            !UpdateSecurityPolicy.IsValidOfficialAssetUrl(release.InstallerDownloadUrl, UpdateSecurityPolicy.ExpectedInstallerFileName))
         {
             throw new UpdateSecurityException(
-                $"Blocked installer download because URL '{release.InstallerDownloadUrl}' does not originate from the official River GitHub release.");
+                $"Blocked installer download because URL '{release.InstallerDownloadUrl}' does not target the official River installer asset.");
         }
 
         Directory.CreateDirectory(UpdatesTempDirectory);
@@ -158,7 +159,13 @@ public sealed class InstallerDownloadService : IInstallerDownloadService, IDispo
                 if (response.Content.Headers.ContentLength is long expectedLength && totalRead != expectedLength)
                 {
                     throw new IOException(
-                        $"Download interrupted: received {totalRead} of {expectedLength} expected bytes.");
+                        $"Download incomplete: received {totalRead} of {expectedLength} expected bytes.");
+                }
+
+                if (release.InstallerSizeBytes > 0 && totalRead != release.InstallerSizeBytes)
+                {
+                    throw new IOException(
+                        $"Download incomplete: received {totalRead} of {release.InstallerSizeBytes} expected release bytes.");
                 }
 
                 if (totalRead == 0)

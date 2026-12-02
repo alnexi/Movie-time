@@ -11,6 +11,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using MovieTime.App.Common;
+using MovieTime.App.Services;
 using MovieTime.App.ViewModels;
 using MovieTime.Core;
 using MovieTime.Core.Database;
@@ -328,13 +329,13 @@ public sealed class UpdateSystemTests : IDisposable
     }
 
     [Fact]
-    public async Task VerifyInstaller_WrongChecksum_MissingChecksum_AndInvalidSignature_RejectAndDeleteFile()
+    public async Task VerifyInstaller_WrongChecksum_MissingChecksum_AndOptionalAuthenticode_BehaveCorrectly()
     {
         var payloadBytes = Encoding.UTF8.GetBytes("Tampered Installer Bytes");
         var wrongSha = new string('f', 64);
         var validSha = Convert.ToHexString(SHA256.HashData(payloadBytes)).ToLowerInvariant();
 
-        // Case 1: Wrong SHA-256 -> Reject and delete
+        // Case 1: Wrong SHA-256 -> Reject, delete, and report checksum verification failure
         var file1 = Path.Combine(_storagePathService.TempDirectory, "wrong_sha.exe");
         await File.WriteAllBytesAsync(file1, payloadBytes);
         var relWithChecksum = CreateRelease("1.2.4", payloadBytes.Length, includeChecksumAsset: true);
@@ -342,26 +343,179 @@ public sealed class UpdateSystemTests : IDisposable
             new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent($"{wrongSha}  River-Setup-x64.exe") })));
         var v1 = await new Sha256InstallerVerifier(badClient).VerifyInstallerAsync(file1, relWithChecksum);
         Assert.False(v1.IsValid);
+        Assert.Contains("Checksum verification failed", v1.FailureReason, StringComparison.OrdinalIgnoreCase);
         Assert.False(File.Exists(file1));
 
-        // Case 2: Missing Checksum -> Reject and delete
+        // Case 2: Missing Checksum -> Reject, delete, and report missing checksum
         var file2 = Path.Combine(_storagePathService.TempDirectory, "missing_sha.exe");
         await File.WriteAllBytesAsync(file2, payloadBytes);
         var relNoChecksum = CreateRelease("1.2.4", payloadBytes.Length, includeChecksumAsset: false);
         using var okClient = new GitHubReleaseClient(new HttpClient(new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.NotFound))));
         var v2 = await new Sha256InstallerVerifier(okClient).VerifyInstallerAsync(file2, relNoChecksum);
         Assert.False(v2.IsValid);
+        Assert.Contains("Checksum verification failed", v2.FailureReason, StringComparison.OrdinalIgnoreCase);
         Assert.False(File.Exists(file2));
 
-        // Case 3: Corrupt/tampered Authenticode signature -> Reject and delete
-        var file3 = Path.Combine(_storagePathService.TempDirectory, "bad_sig.exe");
+        // Case 3: Optional Authenticode inspector returns non-valid status on a SHA-256 verified binary -> Do not reject unsigned/untrusted builds
+        var file3 = Path.Combine(_storagePathService.TempDirectory, "unsigned_valid_sha.exe");
         await File.WriteAllBytesAsync(file3, payloadBytes);
         using var matchClient = new GitHubReleaseClient(new HttpClient(new StubHttpMessageHandler(_ =>
-            new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent($"{validSha}  River-Setup-x64.exe") })));
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent($"{validSha}  River-Setup-x64.exe\n") })));
         var v3 = await new Sha256InstallerVerifier(matchClient, new FakeAuthenticodeInspector(AuthenticodeStatus.InvalidSignature))
             .VerifyInstallerAsync(file3, relWithChecksum);
-        Assert.False(v3.IsValid);
-        Assert.False(File.Exists(file3));
+        Assert.True(v3.IsValid);
+        Assert.Null(v3.FailureReason);
+        Assert.True(File.Exists(file3));
+    }
+
+    [Fact]
+    public async Task WindowsAuthenticodeInspector_AndVerifier_HandleRealUnsignedBinaryWithoutFalseSignatureRejection()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        // Copy an unsigned PE binary from our own test output to verify real WinVerifyTrust P/Invoke behavior
+        var unsignedSourcePath = typeof(Sha256InstallerVerifier).Assembly.Location;
+        var candidatePath = Path.Combine(_storagePathService.TempDirectory, "River-Setup-x64-v1.3.1.exe");
+        File.Copy(unsignedSourcePath, candidatePath, overwrite: true);
+        var payloadBytes = await File.ReadAllBytesAsync(candidatePath);
+        var expectedSha = Convert.ToHexString(SHA256.HashData(payloadBytes)).ToLowerInvariant();
+
+        var inspector = new WindowsAuthenticodeInspector(NullLogger<WindowsAuthenticodeInspector>.Instance);
+        var (status, detail) = inspector.InspectSignature(candidatePath);
+        Assert.Equal(AuthenticodeStatus.NotSigned, status);
+        Assert.DoesNotContain("0x800B0001", detail, StringComparison.OrdinalIgnoreCase);
+
+        var kernel32Path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "kernel32.dll");
+        if (File.Exists(kernel32Path))
+        {
+            var (kernelStatus, _) = inspector.InspectSignature(kernel32Path);
+            Assert.Equal(AuthenticodeStatus.Valid, kernelStatus);
+        }
+
+        var release = CreateRelease("1.3.1", payloadBytes.Length, includeChecksumAsset: true);
+        using var client = new GitHubReleaseClient(new HttpClient(new StubHttpMessageHandler(_ =>
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent($"{expectedSha}  {UpdateSecurityPolicy.ExpectedInstallerFileName}\n")
+            })));
+        var verifier = new Sha256InstallerVerifier(client, inspector);
+
+        var verifyResult = await verifier.VerifyInstallerAsync(candidatePath, release);
+        Assert.True(verifyResult.IsValid);
+        Assert.Null(verifyResult.FailureReason);
+        Assert.Equal(expectedSha, verifyResult.CalculatedSha256);
+        Assert.Equal(AuthenticodeStatus.NotSigned, verifyResult.SignatureStatus);
+        Assert.True(File.Exists(candidatePath));
+    }
+
+    [Fact]
+    public async Task VerifyInstaller_RejectsChecksumRetrievalParseConflictScopeUnexpectedAssetAndTruncatedDownload()
+    {
+        var payloadBytes = Encoding.UTF8.GetBytes("Authentic River Setup Payload v1.3.1");
+        var validSha = Convert.ToHexString(SHA256.HashData(payloadBytes)).ToLowerInvariant();
+        var rel = CreateRelease("1.3.1", payloadBytes.Length, includeChecksumAsset: true);
+
+        // 1. Checksum retrieval failure (HTTP 404) -> clear retrieval message & delete
+        var fRetrieve = Path.Combine(_storagePathService.TempDirectory, "retrieve_fail.exe");
+        await File.WriteAllBytesAsync(fRetrieve, payloadBytes);
+        using var notFoundClient = new GitHubReleaseClient(new HttpClient(new StubHttpMessageHandler(_ =>
+            new HttpResponseMessage(HttpStatusCode.NotFound))));
+        var rRetrieve = await new Sha256InstallerVerifier(notFoundClient).VerifyInstallerAsync(fRetrieve, rel);
+        Assert.False(rRetrieve.IsValid);
+        Assert.Contains("Checksum retrieval failed", rRetrieve.FailureReason, StringComparison.OrdinalIgnoreCase);
+        Assert.False(File.Exists(fRetrieve));
+
+        // 2. Malformed checksum content -> clear parsing message & delete
+        var fParse = Path.Combine(_storagePathService.TempDirectory, "parse_fail.exe");
+        await File.WriteAllBytesAsync(fParse, payloadBytes);
+        using var malformedClient = new GitHubReleaseClient(new HttpClient(new StubHttpMessageHandler(_ =>
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("corrupted-checksum-contents") })));
+        var rParse = await new Sha256InstallerVerifier(malformedClient).VerifyInstallerAsync(fParse, rel);
+        Assert.False(rParse.IsValid);
+        Assert.Contains("Checksum parsing failed", rParse.FailureReason, StringComparison.OrdinalIgnoreCase);
+        Assert.False(File.Exists(fParse));
+
+        // 3. .sha256 file conflicts with API asset digest -> reject & delete
+        var fConflict = Path.Combine(_storagePathService.TempDirectory, "conflict_sha.exe");
+        await File.WriteAllBytesAsync(fConflict, payloadBytes);
+        var relWithDigest = new UpdateReleaseInfo
+        {
+            Version = rel.Version,
+            TagName = rel.TagName,
+            ReleaseName = rel.ReleaseName,
+            PublishedAtUtc = rel.PublishedAtUtc,
+            ReleaseNotes = rel.ReleaseNotes,
+            HtmlUrl = rel.HtmlUrl,
+            InstallerAssetName = rel.InstallerAssetName,
+            InstallerDownloadUrl = rel.InstallerDownloadUrl,
+            InstallerSizeBytes = rel.InstallerSizeBytes,
+            ChecksumAssetName = rel.ChecksumAssetName,
+            ChecksumDownloadUrl = rel.ChecksumDownloadUrl,
+            ApiDigestSha256 = new string('a', 64)
+        };
+        using var matchClient = new GitHubReleaseClient(new HttpClient(new StubHttpMessageHandler(_ =>
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent($"{validSha}  River-Setup-x64.exe") })));
+        var rConflict = await new Sha256InstallerVerifier(matchClient).VerifyInstallerAsync(fConflict, relWithDigest);
+        Assert.False(rConflict.IsValid);
+        Assert.Contains("Checksum verification failed", rConflict.FailureReason, StringComparison.OrdinalIgnoreCase);
+        Assert.False(File.Exists(fConflict));
+
+        // 4. Cross-release checksum URL scope mismatch -> rejected
+        var fScope = Path.Combine(_storagePathService.TempDirectory, "scope_fail.exe");
+        await File.WriteAllBytesAsync(fScope, payloadBytes);
+        var relCrossScope = new UpdateReleaseInfo
+        {
+            Version = rel.Version,
+            TagName = rel.TagName,
+            ReleaseName = rel.ReleaseName,
+            PublishedAtUtc = rel.PublishedAtUtc,
+            ReleaseNotes = rel.ReleaseNotes,
+            HtmlUrl = rel.HtmlUrl,
+            InstallerAssetName = rel.InstallerAssetName,
+            InstallerDownloadUrl = "https://github.com/alnexi/Movie-time/releases/download/v1.3.1/River-Setup-x64.exe",
+            InstallerSizeBytes = rel.InstallerSizeBytes,
+            ChecksumAssetName = UpdateSecurityPolicy.ExpectedChecksumFileName,
+            ChecksumDownloadUrl = "https://github.com/alnexi/Movie-time/releases/download/v1.3.0/River-Setup-x64.exe.sha256"
+        };
+        var rScope = await new Sha256InstallerVerifier(matchClient).VerifyInstallerAsync(fScope, relCrossScope);
+        Assert.False(rScope.IsValid);
+        Assert.False(File.Exists(fScope));
+
+        // 5. Unexpected installer asset name -> rejected
+        var fUnexpected = Path.Combine(_storagePathService.TempDirectory, "unexpected.exe");
+        await File.WriteAllBytesAsync(fUnexpected, payloadBytes);
+        var relUnexpected = new UpdateReleaseInfo
+        {
+            Version = rel.Version,
+            TagName = rel.TagName,
+            ReleaseName = rel.ReleaseName,
+            PublishedAtUtc = rel.PublishedAtUtc,
+            ReleaseNotes = rel.ReleaseNotes,
+            HtmlUrl = rel.HtmlUrl,
+            InstallerAssetName = "Other-Installer.exe",
+            InstallerDownloadUrl = "https://github.com/alnexi/Movie-time/releases/download/v1.3.1/Other-Installer.exe",
+            InstallerSizeBytes = rel.InstallerSizeBytes,
+            ChecksumAssetName = rel.ChecksumAssetName,
+            ChecksumDownloadUrl = rel.ChecksumDownloadUrl
+        };
+        var rUnexpected = await new Sha256InstallerVerifier(matchClient).VerifyInstallerAsync(fUnexpected, relUnexpected);
+        Assert.False(rUnexpected.IsValid);
+        Assert.False(File.Exists(fUnexpected));
+
+        using var dlUnexpected = new InstallerDownloadService(_storagePathService, new HttpClient(new StubHttpMessageHandler(_ =>
+            new HttpResponseMessage(HttpStatusCode.OK))));
+        await Assert.ThrowsAsync<UpdateSecurityException>(() => dlUnexpected.DownloadInstallerAsync(relUnexpected));
+
+        // 6. Incomplete downloaded file size vs release metadata -> rejected & deleted
+        var fTruncated = Path.Combine(_storagePathService.TempDirectory, "truncated.exe");
+        await File.WriteAllBytesAsync(fTruncated, new byte[10]);
+        var rTruncated = await new Sha256InstallerVerifier(matchClient).VerifyInstallerAsync(fTruncated, rel);
+        Assert.False(rTruncated.IsValid);
+        Assert.Contains("Download incomplete", rTruncated.FailureReason, StringComparison.OrdinalIgnoreCase);
+        Assert.False(File.Exists(fTruncated));
     }
 
     [Fact]

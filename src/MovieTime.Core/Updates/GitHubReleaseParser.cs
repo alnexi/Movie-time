@@ -111,7 +111,7 @@ public static class GitHubReleaseParser
             return null;
         }
 
-        // Check for optional dedicated .sha256 asset on the same release
+        // Check for dedicated .sha256 asset on the same release
         var checksumAsset = dto.Assets.FirstOrDefault(a =>
             a != null &&
             string.Equals(a.Name, UpdateSecurityPolicy.ExpectedChecksumFileName, StringComparison.OrdinalIgnoreCase));
@@ -119,7 +119,8 @@ public static class GitHubReleaseParser
         string? checksumUrl = null;
         if (checksumAsset != null &&
             !string.IsNullOrWhiteSpace(checksumAsset.Name) &&
-            UpdateSecurityPolicy.IsValidOfficialAssetUrl(checksumAsset.BrowserDownloadUrl, checksumAsset.Name))
+            UpdateSecurityPolicy.IsValidOfficialAssetUrl(checksumAsset.BrowserDownloadUrl, checksumAsset.Name) &&
+            UpdateSecurityPolicy.IsSameReleaseAssetScope(installerAsset.BrowserDownloadUrl, checksumAsset.BrowserDownloadUrl))
         {
             checksumUrl = checksumAsset.BrowserDownloadUrl!.Trim();
         }

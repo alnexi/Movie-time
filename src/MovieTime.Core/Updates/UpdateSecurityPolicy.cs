@@ -1,6 +1,8 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace MovieTime.Core.Updates;
 
@@ -68,6 +70,52 @@ public static class UpdateSecurityPolicy
 
         var fileName = Path.GetFileName(uri.AbsolutePath);
         return string.Equals(fileName, expectedFileName, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Verifies that the checksum asset URL lives under the same release download directory
+    /// as the installer asset URL (e.g. /alnexi/Movie-time/releases/download/v1.3.1/).
+    /// </summary>
+    public static bool IsSameReleaseAssetScope(string? installerUrl, string? checksumUrl)
+    {
+        if (!Uri.TryCreate(installerUrl?.Trim(), UriKind.Absolute, out var instUri) ||
+            !Uri.TryCreate(checksumUrl?.Trim(), UriKind.Absolute, out var chkUri))
+        {
+            return false;
+        }
+
+        if (!string.Equals(instUri.Scheme, chkUri.Scheme, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(instUri.Host, chkUri.Host, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        int instSlash = instUri.AbsolutePath.LastIndexOf('/');
+        int chkSlash = chkUri.AbsolutePath.LastIndexOf('/');
+        if (instSlash <= 0 || chkSlash <= 0)
+        {
+            return false;
+        }
+
+        var instDir = instUri.AbsolutePath[..instSlash];
+        var chkDir = chkUri.AbsolutePath[..chkSlash];
+        return string.Equals(instDir, chkDir, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Compares two 64-character SHA-256 hex digests using constant-time comparison.
+    /// </summary>
+    public static bool AreEqualSha256Hex(string? leftHex, string? rightHex)
+    {
+        if (!IsValidSha256Hex(leftHex) || !IsValidSha256Hex(rightHex))
+        {
+            return false;
+        }
+
+        var leftBytes = Encoding.ASCII.GetBytes(leftHex!.ToLowerInvariant());
+        var rightBytes = Encoding.ASCII.GetBytes(rightHex!.ToLowerInvariant());
+        return leftBytes.Length == rightBytes.Length &&
+               CryptographicOperations.FixedTimeEquals(leftBytes, rightBytes);
     }
 
     /// <summary>

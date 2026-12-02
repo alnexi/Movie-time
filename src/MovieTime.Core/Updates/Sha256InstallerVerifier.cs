@@ -45,6 +45,31 @@ public sealed class Sha256InstallerVerifier : IInstallerVerifier
             };
         }
 
+        if (!string.Equals(release.InstallerAssetName, UpdateSecurityPolicy.ExpectedInstallerFileName, StringComparison.OrdinalIgnoreCase) ||
+            !UpdateSecurityPolicy.IsValidOfficialAssetUrl(release.InstallerDownloadUrl, UpdateSecurityPolicy.ExpectedInstallerFileName))
+        {
+            TryDeleteUntrustedFile(filePath);
+            return new UpdateVerificationResult
+            {
+                IsValid = false,
+                FailureReason = "Security verification failed: unexpected installer asset name or untrusted download source."
+            };
+        }
+
+        if (release.InstallerSizeBytes > 0)
+        {
+            long actualLength = new FileInfo(filePath).Length;
+            if (actualLength != release.InstallerSizeBytes)
+            {
+                TryDeleteUntrustedFile(filePath);
+                return new UpdateVerificationResult
+                {
+                    IsValid = false,
+                    FailureReason = $"Download incomplete: expected {release.InstallerSizeBytes} bytes, found {actualLength} bytes."
+                };
+            }
+        }
+
         // 1. Obtain trustworthy expected SHA-256 digest from official GitHub release
         var (expectedHash, checksumSource, hashFailure) = await ResolveExpectedSha256Async(release, cancellationToken)
             .ConfigureAwait(false);
@@ -104,10 +129,7 @@ public sealed class Sha256InstallerVerifier : IInstallerVerifier
         }
 
         // 3. Compare calculated digest against expected digest using constant-time equality
-        var expectedBytes = Encoding.ASCII.GetBytes(expectedHash.ToLowerInvariant());
-        var actualBytes = Encoding.ASCII.GetBytes(calculatedHash);
-        bool hashMatches = expectedBytes.Length == actualBytes.Length &&
-                           CryptographicOperations.FixedTimeEquals(expectedBytes, actualBytes);
+        bool hashMatches = UpdateSecurityPolicy.AreEqualSha256Hex(expectedHash, calculatedHash);
 
         if (!hashMatches)
         {
@@ -122,11 +144,12 @@ public sealed class Sha256InstallerVerifier : IInstallerVerifier
                 ExpectedSha256 = expectedHash,
                 CalculatedSha256 = calculatedHash,
                 ChecksumSource = checksumSource,
-                FailureReason = "Security verification failed: the downloaded installer checksum did not match the official release."
+                FailureReason = "Checksum verification failed: the downloaded installer SHA-256 digest did not match the official release."
             };
         }
 
-        // 4. Optional Authenticode digital signature check (never fail simply for unsigned builds while code signing isn't configured)
+        // 4. Optional informational Authenticode inspection (River installers are currently unsigned;
+        // SHA-256 verification against the official GitHub release is the required security check).
         AuthenticodeStatus sigStatus = AuthenticodeStatus.NotChecked;
         string? sigDetail = null;
 
@@ -135,28 +158,15 @@ public sealed class Sha256InstallerVerifier : IInstallerVerifier
             (sigStatus, sigDetail) = _authenticodeInspector.InspectSignature(filePath);
             if (sigStatus == AuthenticodeStatus.InvalidSignature || sigStatus == AuthenticodeStatus.UntrustedPublisher)
             {
-                _logger.LogError(
-                    "Authenticode verification FAILED for {Path} (Status={Status}): {Detail}. Deleting untrusted binary.",
-                    filePath, sigStatus, sigDetail);
-                TryDeleteUntrustedFile(filePath);
-
-                return new UpdateVerificationResult
-                {
-                    IsValid = false,
-                    ExpectedSha256 = expectedHash,
-                    CalculatedSha256 = calculatedHash,
-                    ChecksumSource = checksumSource,
-                    SignatureStatus = sigStatus,
-                    SignatureDetail = sigDetail,
-                    FailureReason = "Security verification failed: the installer has an invalid or untrusted digital signature."
-                };
+                _logger.LogWarning(
+                    "Optional Authenticode inspection reported {Status} ({Detail}) for SHA-256 verified installer {Path}. Continuing because Authenticode signing is not configured on repository builds.",
+                    sigStatus, sigDetail, filePath);
             }
-
-            if (sigStatus == AuthenticodeStatus.NotSigned)
+            else if (sigStatus == AuthenticodeStatus.NotSigned || sigStatus == AuthenticodeStatus.NotChecked)
             {
                 _logger.LogInformation(
-                    "Installer SHA-256 verified ({Hash}). Authenticode status: NotSigned (code signing certificate is not configured on repository builds).",
-                    calculatedHash);
+                    "Installer SHA-256 verified ({Hash}). Authenticode status: {Status} (code signing certificate is not configured on repository builds).",
+                    calculatedHash, sigStatus);
             }
         }
 
@@ -180,33 +190,61 @@ public sealed class Sha256InstallerVerifier : IInstallerVerifier
         CancellationToken cancellationToken)
     {
         // Primary trustworthy source: dedicated .sha256 asset uploaded alongside the release
-        if (!string.IsNullOrWhiteSpace(release.ChecksumDownloadUrl) &&
+        if (!string.IsNullOrWhiteSpace(release.ChecksumDownloadUrl) ||
             !string.IsNullOrWhiteSpace(release.ChecksumAssetName))
         {
+            if (!string.Equals(release.ChecksumAssetName, UpdateSecurityPolicy.ExpectedChecksumFileName, StringComparison.OrdinalIgnoreCase) ||
+                !UpdateSecurityPolicy.IsValidOfficialAssetUrl(release.ChecksumDownloadUrl, UpdateSecurityPolicy.ExpectedChecksumFileName) ||
+                !UpdateSecurityPolicy.IsSameReleaseAssetScope(release.InstallerDownloadUrl, release.ChecksumDownloadUrl))
+            {
+                return (null, null, "Checksum verification failed: the official release checksum asset metadata is invalid or untrusted.");
+            }
+
             try
             {
                 var content = await _releaseClient.FetchChecksumFileAsync(
-                    release.ChecksumDownloadUrl,
-                    release.ChecksumAssetName,
+                    release.ChecksumDownloadUrl!,
+                    release.ChecksumAssetName!,
                     cancellationToken).ConfigureAwait(false);
+
+                if (content == null)
+                {
+                    _logger.LogWarning("Official checksum asset '{Asset}' could not be retrieved.", release.ChecksumAssetName);
+                    return (null, null, "Checksum retrieval failed: could not download the official release checksum file.");
+                }
 
                 if (UpdateSecurityPolicy.TryParseSha256File(content, release.InstallerAssetName, out var parsedSha256))
                 {
+                    if (!string.IsNullOrWhiteSpace(release.ApiDigestSha256) &&
+                        UpdateSecurityPolicy.IsValidSha256Hex(release.ApiDigestSha256) &&
+                        !UpdateSecurityPolicy.AreEqualSha256Hex(parsedSha256, release.ApiDigestSha256))
+                    {
+                        _logger.LogError(
+                            "Checksum file digest {FileDigest} conflicts with GitHub release API digest {ApiDigest}.",
+                            parsedSha256, release.ApiDigestSha256);
+                        return (null, null, "Checksum verification failed: the official checksum file does not match the release asset digest.");
+                    }
+
                     return (parsedSha256, $"Official checksum file ({release.ChecksumAssetName})", null);
                 }
 
                 _logger.LogWarning("Official checksum asset '{Asset}' could not be parsed as a valid SHA-256 digest.",
                     release.ChecksumAssetName);
-                return (null, null, "The release checksum file was invalid or unreadable. Installation was blocked for security.");
+                return (null, null, "Checksum parsing failed: the official release checksum file is invalid or malformed.");
             }
             catch (OperationCanceledException)
             {
                 throw;
             }
+            catch (UpdateSecurityException secEx)
+            {
+                _logger.LogWarning(secEx, "Security policy rejected checksum file '{Asset}'.", release.ChecksumAssetName);
+                return (null, null, secEx.Message);
+            }
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Failed to retrieve checksum file '{Asset}'.", release.ChecksumAssetName);
-                return (null, null, "Could not retrieve the official release checksum file to verify the installer.");
+                return (null, null, "Checksum retrieval failed: could not download the official release checksum file.");
             }
         }
 
@@ -218,7 +256,7 @@ public sealed class Sha256InstallerVerifier : IInstallerVerifier
         }
 
         _logger.LogWarning("Release {Tag} does not include an official SHA-256 checksum asset or API digest metadata.", release.TagName);
-        return (null, null, "This release does not publish an official SHA-256 checksum. Installation was blocked for your security.");
+        return (null, null, "Checksum verification failed: this release does not publish an official SHA-256 checksum.");
     }
 
     private void TryDeleteUntrustedFile(string filePath)
