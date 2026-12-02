@@ -81,7 +81,6 @@ public sealed partial class MainWindow : Window
 
         // Subscribe to navigation and playback events
         HomeViewModel.NavigationRequested += OnNavigationRequested;
-        HomeViewModel.PlaybackRequested += OnHomePlaybackRequested;
         HomeViewModel.MediaPlaybackRequested += OnHomeMediaPlaybackRequested;
         MoviesViewModel.NavigationRequested += OnNavigationRequested;
         MoviesViewModel.PlaybackRequested += (filePath, movieId) => NavigateToPlayer(filePath, movieId, null);
@@ -135,11 +134,6 @@ public sealed partial class MainWindow : Window
         UpdateNotificationViewModel.IsOnUpdatesTab =
             MainSettingsView.Visibility == Visibility.Visible &&
             SettingsViewModel.IsUpdatesTabSelected;
-    }
-
-    private void OnHomePlaybackRequested(string filePath, int? movieId)
-    {
-        NavigateToPlayer(filePath, movieId, null);
     }
 
     private void OnHomeMediaPlaybackRequested(string filePath, int? movieId, int? episodeId)

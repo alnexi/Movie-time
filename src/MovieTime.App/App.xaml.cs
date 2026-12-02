@@ -47,17 +47,7 @@ public partial class App : Application
 
     public App()
     {
-        // 0. Initialize native LibVLC runtime binaries before XAML tree composition
-        try
-        {
-            LibVLCSharp.Shared.Core.Initialize();
-        }
-        catch
-        {
-            // Fallback handled by player service
-        }
-
-        // 1. Initialize DI and Logging immediately
+        // 1. Initialize DI and Logging immediately (native LibVLC prewarming runs asynchronously after launch)
         Services = ConfigureServices();
         _logger = Services.GetRequiredService<Microsoft.Extensions.Logging.ILogger<App>>();
         Logger = _logger;
@@ -206,6 +196,20 @@ public partial class App : Application
                 {
                     _logger.LogDebug(ex, "Error checking initial activation arguments.");
                 }
+            }
+
+            // 3b. Prewarm LibVLC native plugin discovery in the background without blocking startup or UI input
+            try
+            {
+                var vlcPlayer = Services.GetService<IVlcPlayerService>();
+                if (vlcPlayer != null)
+                {
+                    _ = vlcPlayer.PrewarmAsync();
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Failed to dispatch background LibVLC prewarm.");
             }
 
             // 4. Start automatic library synchronization service (real-time FileSystemWatcher + periodic reconciliation)

@@ -30,11 +30,17 @@ public interface IVlcPlayerService : IDisposable
     long AudioDelayMs { get; }
     SubtitleSettings CurrentSubtitleSettings { get; }
 
+    Task PrewarmAsync() => Task.CompletedTask;
     Task<bool> OpenMediaAsync(string filePath, long startPositionMs = 0);
     void Play();
     void Pause();
     void TogglePlayPause();
     void Stop();
+    Task StopAsync()
+    {
+        Stop();
+        return Task.CompletedTask;
+    }
     void Seek(long positionMs);
     void SeekRelative(long deltaMs);
     void SetVolume(int volume);

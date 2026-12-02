@@ -1,40 +1,51 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
-using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using LibVLCSharp.Platforms.Windows;
 using LibVLCSharp.Shared;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.UI.Xaml;
 using MovieTime.Core.Playback;
 
 namespace MovieTime.App.Services;
 
 /// <summary>
 /// Hardware-accelerated video playback service wrapping LibVLC and LibVLCSharp.WinUI.
-/// Renders directly into a native WinUI 3 VideoView using Direct3D11 swap chains.
+/// Renders directly into a native WinUI 3 VideoView using Direct3D11 swap chains while keeping
+/// all expensive native initialization and media lifecycle calls off the UI thread.
 /// </summary>
 public sealed class VlcPlayerService : IVlcPlayerService
 {
+    private static readonly TimeSpan SwapChainWaitTimeout = TimeSpan.FromSeconds(5);
+    private const int MaxNativeDiagnosticLogsPerSession = 150;
+
     private readonly ILogger<VlcPlayerService> _logger;
     private readonly ISubtitleSettingsService? _subtitleSettingsService;
-    private readonly object _lock = new();
+    private readonly VlcPlaybackCoordinator<NativeVlcSession> _coordinator = new();
+    private readonly object _coreInitLock = new();
     private readonly object _seekLock = new();
+    private readonly object _tracksLock = new();
+    private readonly object _mediaLock = new();
+
+    private bool _coreInitialized;
     private long _pendingSeekTimeMs = -1;
     private bool _isSeekWorkerRunning;
 
-    private LibVLC? _libVlc;
-    private MediaPlayer? _mediaPlayer;
     private Media? _currentMedia;
-    private VideoView? _attachedVideoView;
-    private TaskCompletionSource<bool>? _swapChainReadyTcs;
-    private string[]? _swapChainOptions;
+    private volatile VideoView? _attachedVideoView;
     private string? _currentFilePath;
     private string? _externalAudioPath;
     private string? _externalSubtitlePath;
     private long _audioDelayMs;
     private SubtitleSettings _subtitleSettings;
+
+    private Stopwatch? _activeOpenStopwatch;
+    private int _firstPlayingLogged;
+    private int _nativeLogCount;
 
     private PlayerState _state = PlayerState.Idle;
     private long _positionMs;
@@ -47,7 +58,50 @@ public sealed class VlcPlayerService : IVlcPlayerService
     private float _playbackRate = 1.0f;
     private bool _isDisposed;
 
-    public bool IsInitialized => _libVlc != null && _mediaPlayer != null;
+    private sealed class NativeVlcSession : IDisposable
+    {
+        private readonly EventHandler<LogEventArgs>? _logHandler;
+        private int _disposed;
+
+        public LibVLC LibVlc { get; }
+        public MediaPlayer MediaPlayer { get; }
+
+        public NativeVlcSession(LibVLC libVlc, MediaPlayer mediaPlayer, EventHandler<LogEventArgs>? logHandler)
+        {
+            LibVlc = libVlc;
+            MediaPlayer = mediaPlayer;
+            _logHandler = logHandler;
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            {
+                return;
+            }
+
+            if (_logHandler != null)
+            {
+                try { LibVlc.Log -= _logHandler; } catch { }
+            }
+
+            try
+            {
+                if (MediaPlayer.IsPlaying)
+                {
+                    MediaPlayer.Stop();
+                }
+            }
+            catch { }
+
+            try { MediaPlayer.Dispose(); } catch { }
+            try { LibVlc.Dispose(); } catch { }
+        }
+    }
+
+    private MediaPlayer? ActiveMediaPlayer => _coordinator.CurrentEngine?.MediaPlayer;
+
+    public bool IsInitialized => _coordinator.IsInitialized;
 
     public PlayerState State
     {
@@ -103,12 +157,20 @@ public sealed class VlcPlayerService : IVlcPlayerService
     public IReadOnlyList<PlayerTrackInfo> AudioTracks { get; private set; } = Array.Empty<PlayerTrackInfo>();
     public IReadOnlyList<PlayerTrackInfo> SubtitleTracks { get; private set; } = Array.Empty<PlayerTrackInfo>();
 
-    public int CurrentAudioTrackId => _mediaPlayer?.AudioTrack ?? -1;
-    public int CurrentSubtitleTrackId => _mediaPlayer?.Spu ?? -1;
+    public int CurrentAudioTrackId => ActiveMediaPlayer?.AudioTrack ?? -1;
+    public int CurrentSubtitleTrackId => ActiveMediaPlayer?.Spu ?? -1;
 
     public string? ExternalAudioPath => _externalAudioPath;
     public string? ExternalSubtitlePath => _externalSubtitlePath;
-    public long AudioDelayMs => _mediaPlayer != null ? _mediaPlayer.AudioDelay / 1000 : _audioDelayMs;
+    public long AudioDelayMs
+    {
+        get
+        {
+            var mp = ActiveMediaPlayer;
+            return mp != null ? mp.AudioDelay / 1000 : _audioDelayMs;
+        }
+    }
+
     public SubtitleSettings CurrentSubtitleSettings => _subtitleSettings.Clone();
 
     public event Action<PlayerState>? StateChanged;
@@ -132,163 +194,290 @@ public sealed class VlcPlayerService : IVlcPlayerService
     }
 
     /// <summary>
+    /// Prewarms LibVLC native binary loading and module bank discovery on a background thread
+    /// so the first video playback request avoids synchronous cold DLL scanning.
+    /// </summary>
+    public Task PrewarmAsync()
+    {
+        if (_isDisposed)
+        {
+            return Task.CompletedTask;
+        }
+
+        return _coordinator.PrewarmAsync(() =>
+        {
+            var sw = Stopwatch.StartNew();
+            try
+            {
+                _logger.LogInformation("[Playback] Background LibVLC prewarm starting on thread {ThreadId}.", Environment.CurrentManagedThreadId);
+                EnsureNativeCoreInitialized();
+                var coreMs = sw.ElapsedMilliseconds;
+
+                // Silent dummy instance warms the native plugin module bank without touching audio/video outputs.
+                var warmup = new LibVLC(
+                    "--no-osd",
+                    "--no-video-title-show",
+                    "--no-audio",
+                    "--vout=vdummy",
+                    "--aout=adummy",
+                    "--no-stats");
+
+                _logger.LogInformation(
+                    "[Playback] Background LibVLC prewarm completed in {TotalMs}ms (Core.Initialize={CoreMs}ms).",
+                    sw.ElapsedMilliseconds,
+                    coreMs);
+                return warmup;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "[Playback] Background LibVLC prewarm failed after {ElapsedMs}ms; initialization will retry on demand.", sw.ElapsedMilliseconds);
+                return null;
+            }
+        });
+    }
+
+    /// <summary>
     /// Attaches the native WinUI 3 VideoView swap chain surface to the underlying LibVLC player.
-    /// Captures the Direct3D11 swap chain options required for single-window in-app composition.
+    /// Captures Direct3D11 swap chain options without blocking the UI thread.
     /// </summary>
     public void AttachVideoView(VideoView videoView)
     {
-        lock (_lock)
+        if (_isDisposed)
         {
-            if (_attachedVideoView == videoView) return;
-
-            _attachedVideoView = videoView ?? throw new ArgumentNullException(nameof(videoView));
-
-            // Check if VideoView is already loaded and has swap chain options ready
-            try
-            {
-                var options = _attachedVideoView.SwapChainOptions;
-                if (options != null && options.Length > 0)
-                {
-                    _swapChainOptions = options;
-                    EnsureInitializedWithSwapChain(options);
-                    _swapChainReadyTcs?.TrySetResult(true);
-                    _logger.LogInformation("Attached pre-loaded VideoView with active SwapChainOptions.");
-                    return;
-                }
-            }
-            catch
-            {
-                // Not yet loaded into visual tree; Initialized event will fire upon layout
-            }
-
-            _swapChainReadyTcs ??= new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            _attachedVideoView.Initialized -= OnVideoViewInitialized;
-            _attachedVideoView.Initialized += OnVideoViewInitialized;
-            _logger.LogInformation("Attached VideoView to VlcPlayerService; subscribed to Initialized event for swapchain options.");
+            throw new ObjectDisposedException(nameof(VlcPlayerService));
         }
+
+        ArgumentNullException.ThrowIfNull(videoView);
+
+        if (ReferenceEquals(_attachedVideoView, videoView))
+        {
+            return;
+        }
+
+        if (_attachedVideoView != null)
+        {
+            _attachedVideoView.Initialized -= OnVideoViewInitialized;
+            _attachedVideoView.Unloaded -= OnVideoViewUnloaded;
+        }
+
+        _attachedVideoView = videoView;
+        _coordinator.AttachSurface();
+
+        _attachedVideoView.Initialized -= OnVideoViewInitialized;
+        _attachedVideoView.Initialized += OnVideoViewInitialized;
+        _attachedVideoView.Unloaded -= OnVideoViewUnloaded;
+        _attachedVideoView.Unloaded += OnVideoViewUnloaded;
+
+        var mp = ActiveMediaPlayer;
+        if (mp != null)
+        {
+            AttachMediaPlayerToVideoView(videoView, mp);
+        }
+
+        _logger.LogInformation("[Playback] Attached VideoView to VlcPlayerService; subscribed to Initialized/Unloaded.");
     }
 
     private void OnVideoViewInitialized(object? sender, InitializedEventArgs e)
     {
-        lock (_lock)
+        if (_isDisposed)
         {
-            _logger.LogInformation("VideoView.Initialized event received with native WinUI swapchain options.");
-            _swapChainOptions = e.SwapChainOptions;
-            EnsureInitializedWithSwapChain(e.SwapChainOptions);
-            _swapChainReadyTcs?.TrySetResult(true);
+            return;
         }
+
+        var options = e.SwapChainOptions;
+        _logger.LogInformation(
+            "[Playback] VideoView.Initialized received on UI thread with {Count} swapchain option(s).",
+            options?.Length ?? 0);
+
+        // Record swapchain options immediately and return from the UI event handler without any native blocking calls.
+        _coordinator.NotifySwapChainReady(options);
+        _ = EnsureInitializedWithSwapChainAsync(CancellationToken.None);
     }
 
-    /// <summary>
-    /// Ensures native LibVLC core is initialized and engine instances are allocated.
-    /// </summary>
-    public void EnsureInitialized()
+    private void OnVideoViewUnloaded(object sender, RoutedEventArgs e)
     {
-        EnsureInitializedWithSwapChain(_swapChainOptions);
-    }
-
-    /// <summary>
-    /// Allocates LibVLC and MediaPlayer with native Direct3D11 swapchain options so video
-    /// renders directly inside WinUI 3 SwapChainPanel with zero external popup windows.
-    /// </summary>
-    public void EnsureInitializedWithSwapChain(string[]? swapChainOptions)
-    {
-        lock (_lock)
+        if (_isDisposed)
         {
-            if (_isDisposed)
-            {
-                throw new ObjectDisposedException(nameof(VlcPlayerService));
-            }
+            return;
+        }
 
-            if (_libVlc != null && _mediaPlayer != null)
+        _logger.LogDebug("[Playback] VideoView.Unloaded raised; marking swapchain options invalidated.");
+        _coordinator.NotifySwapChainUnloaded();
+    }
+
+    private Task<EngineInitResult<NativeVlcSession>> EnsureInitializedWithSwapChainAsync(
+        CancellationToken cancellationToken,
+        bool forceRecreate = false)
+    {
+        return _coordinator.EnsureEngineInitializedAsync(
+            swapChainOptions => CreateNativeSession(swapChainOptions),
+            DisposeNativeSession,
+            forceRecreate: forceRecreate,
+            cancellationToken: cancellationToken);
+    }
+
+    private void EnsureNativeCoreInitialized()
+    {
+        lock (_coreInitLock)
+        {
+            if (_coreInitialized)
             {
-                AttachMediaPlayerToVideoView();
                 return;
             }
 
-            try
-            {
-                // 1. Initialize native LibVLC binaries
-                LibVLCSharp.Shared.Core.Initialize();
-
-                // 2. Strict local-only parameters: disable OSD title overlay, bypass remote telemetry, optimize for local file playback
-                var optionsList = new List<string>
-                {
-                    "--no-osd",
-                    "--no-video-title-show",
-                    "--file-caching=300",
-                    "--disc-caching=300",
-                    "--network-caching=0",
-                    "--no-stats",
-                    "--drop-late-frames",
-                    "--skip-frames"
-                };
-
-                if (swapChainOptions != null && swapChainOptions.Length > 0)
-                {
-                    optionsList.AddRange(swapChainOptions);
-                    _logger.LogInformation("Configured LibVLC with WinUI 3 Direct3D11 swapchain parameters: {Options}", string.Join(" ", swapChainOptions));
-                }
-                else
-                {
-                    _logger.LogWarning("Initializing LibVLC without WinUI swapchain options. (VideoView may not yet be loaded).");
-                }
-
-                // 3. Subtitle appearance parameters (freetype)
-                _subtitleSettings = _subtitleSettingsService?.GetSettings() ?? _subtitleSettings ?? new SubtitleSettings();
-                optionsList.Add($"--freetype-fontsize={_subtitleSettings.GetFontSizePoints()}");
-                optionsList.Add($"--freetype-color={_subtitleSettings.GetColorRgb()}");
-                optionsList.Add($"--freetype-outline-thickness={_subtitleSettings.GetOutlineThickness()}");
-                optionsList.Add("--freetype-outline-color=0");
-                optionsList.Add($"--freetype-background-opacity={_subtitleSettings.GetBackgroundOpacity()}");
-                optionsList.Add("--freetype-background-color=0");
-                optionsList.Add($"--sub-margin={_subtitleSettings.GetSubMarginPixels()}");
-
-                _libVlc = new LibVLC(optionsList.ToArray());
-                _mediaPlayer = new MediaPlayer(_libVlc);
-
-                // Configure default volume and mute state
-                _mediaPlayer.Volume = _volume;
-                _mediaPlayer.Mute = _isMuted;
-
-                // Subscribe to MediaPlayer events
-                HookMediaPlayerEvents(_mediaPlayer);
-
-                AttachMediaPlayerToVideoView();
-
-                _logger.LogInformation("LibVLC playback engine initialized successfully (single-window DirectComposition swapchain active).");
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Failed to initialize LibVLC native engine with SwapChain.");
-                State = PlayerState.Error;
-                PlaybackError?.Invoke($"Failed to initialize VLC playback engine: {ex.Message}");
-            }
+            var coreSw = Stopwatch.StartNew();
+            LibVLCSharp.Shared.Core.Initialize();
+            _coreInitialized = true;
+            _logger.LogInformation(
+                "[Playback] LibVLCSharp Core.Initialize() finished in {ElapsedMs}ms on thread {ThreadId}.",
+                coreSw.ElapsedMilliseconds,
+                Environment.CurrentManagedThreadId);
         }
     }
 
-    private void AttachMediaPlayerToVideoView()
+    private NativeVlcSession CreateNativeSession(string[]? swapChainOptions)
     {
-        var vv = _attachedVideoView;
-        var mp = _mediaPlayer;
-        if (vv == null || mp == null) return;
+        var sw = Stopwatch.StartNew();
+        EnsureNativeCoreInitialized();
 
-        if (vv.DispatcherQueue != null && !vv.DispatcherQueue.HasThreadAccess)
+        _subtitleSettings = _subtitleSettingsService?.GetSettings() ?? _subtitleSettings ?? new SubtitleSettings();
+        var options = BuildLibVlcOptions(swapChainOptions, _subtitleSettings);
+
+        if (swapChainOptions is { Length: > 0 })
         {
-            vv.DispatcherQueue.TryEnqueue(() =>
-            {
-                if (vv.MediaPlayer != mp)
-                {
-                    vv.MediaPlayer = mp;
-                }
-            });
+            _logger.LogInformation(
+                "[Playback] Creating LibVLC with WinUI 3 Direct3D11 swapchain options on background thread {ThreadId}: {Options}",
+                Environment.CurrentManagedThreadId,
+                string.Join(" ", swapChainOptions));
         }
         else
         {
-            if (vv.MediaPlayer != mp)
+            _logger.LogWarning(
+                "[Playback] Creating LibVLC without WinUI swapchain options on background thread {ThreadId}.",
+                Environment.CurrentManagedThreadId);
+        }
+
+        Interlocked.Exchange(ref _nativeLogCount, 0);
+        var libVlcStartMs = sw.ElapsedMilliseconds;
+        var libVlc = new LibVLC(options.ToArray());
+        libVlc.Log += OnLibVlcLog;
+        var libVlcCreatedMs = sw.ElapsedMilliseconds - libVlcStartMs;
+
+        var mpStartMs = sw.ElapsedMilliseconds;
+        var mp = new MediaPlayer(libVlc)
+        {
+            Volume = _volume,
+            Mute = _isMuted
+        };
+        var mpCreatedMs = sw.ElapsedMilliseconds - mpStartMs;
+
+        HookMediaPlayerEvents(mp);
+
+        var session = new NativeVlcSession(libVlc, mp, OnLibVlcLog);
+        AttachMediaPlayerToVideoView(_attachedVideoView, mp);
+
+        _logger.LogInformation(
+            "[Playback] LibVLC session created off UI thread (LibVLC={LibVlcMs}ms, MediaPlayer={MpMs}ms, Total={TotalMs}ms).",
+            libVlcCreatedMs,
+            mpCreatedMs,
+            sw.ElapsedMilliseconds);
+
+        return session;
+    }
+
+    private void DisposeNativeSession(NativeVlcSession session)
+    {
+        UnhookMediaPlayerEvents(session.MediaPlayer);
+        session.Dispose();
+    }
+
+    private static List<string> BuildLibVlcOptions(string[]? swapChainOptions, SubtitleSettings settings)
+    {
+        // Strict local-only parameters: disable OSD title overlay, optimize local buffering, keep hardware decoding enabled.
+        var optionsList = new List<string>
+        {
+            "--no-osd",
+            "--no-video-title-show",
+            "--file-caching=300",
+            "--disc-caching=300",
+            "--network-caching=0",
+            "--no-stats",
+            "--drop-late-frames",
+            "--skip-frames"
+        };
+
+        if (swapChainOptions is { Length: > 0 })
+        {
+            optionsList.AddRange(swapChainOptions);
+        }
+
+        optionsList.Add($"--freetype-fontsize={settings.GetFontSizePoints()}");
+        optionsList.Add($"--freetype-color={settings.GetColorRgb()}");
+        optionsList.Add($"--freetype-outline-thickness={settings.GetOutlineThickness()}");
+        optionsList.Add("--freetype-outline-color=0");
+        optionsList.Add($"--freetype-background-opacity={settings.GetBackgroundOpacity()}");
+        optionsList.Add("--freetype-background-color=0");
+        optionsList.Add($"--sub-margin={settings.GetSubMarginPixels()}");
+        return optionsList;
+    }
+
+    private void AttachMediaPlayerToVideoView(VideoView? videoView, MediaPlayer mp)
+    {
+        if (videoView == null) return;
+
+        var dispatcher = videoView.DispatcherQueue;
+        if (dispatcher != null && !dispatcher.HasThreadAccess)
+        {
+            dispatcher.TryEnqueue(() =>
             {
-                vv.MediaPlayer = mp;
-            }
+                if (!_isDisposed && videoView.MediaPlayer != mp)
+                {
+                    videoView.MediaPlayer = mp;
+                }
+            });
+        }
+        else if (!_isDisposed && videoView.MediaPlayer != mp)
+        {
+            videoView.MediaPlayer = mp;
+        }
+    }
+
+    private void OnLibVlcLog(object? sender, LogEventArgs e)
+    {
+        if (_isDisposed) return;
+
+        var module = e.Module ?? string.Empty;
+        bool isRelevantModule = module.Contains("direct3d11", StringComparison.OrdinalIgnoreCase)
+            || module.Contains("d3d11", StringComparison.OrdinalIgnoreCase)
+            || module.Contains("dxva2", StringComparison.OrdinalIgnoreCase)
+            || module.Contains("avcodec", StringComparison.OrdinalIgnoreCase)
+            || module.Contains("freetype", StringComparison.OrdinalIgnoreCase)
+            || module.Contains("mmdevice", StringComparison.OrdinalIgnoreCase);
+
+        if (e.Level != LibVLCSharp.Shared.LogLevel.Error
+            && e.Level != LibVLCSharp.Shared.LogLevel.Warning
+            && !isRelevantModule)
+        {
+            return;
+        }
+
+        var count = Interlocked.Increment(ref _nativeLogCount);
+        if (count > MaxNativeDiagnosticLogsPerSession && e.Level != LibVLCSharp.Shared.LogLevel.Error)
+        {
+            return;
+        }
+
+        if (e.Level == LibVLCSharp.Shared.LogLevel.Error)
+        {
+            _logger.LogWarning("[LibVLC][ERR][{Module}] {Message}", module, e.Message);
+        }
+        else if (e.Level == LibVLCSharp.Shared.LogLevel.Warning)
+        {
+            _logger.LogDebug("[LibVLC][WRN][{Module}] {Message}", module, e.Message);
+        }
+        else
+        {
+            _logger.LogDebug("[LibVLC][{Module}] {Message}", module, e.Message);
         }
     }
 
@@ -351,163 +540,255 @@ public sealed class VlcPlayerService : IVlcPlayerService
 
     public async Task<bool> OpenMediaAsync(string filePath, long startPositionMs = 0)
     {
-        if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+        if (_isDisposed)
         {
-            _logger.LogWarning("Requested media file does not exist on disk: {Path}", filePath);
-            State = PlayerState.Error;
-            PlaybackError?.Invoke($"Media file does not exist: {Path.GetFileName(filePath)}");
             return false;
         }
 
+        if (string.IsNullOrWhiteSpace(filePath))
+        {
+            _logger.LogWarning("[Playback] Requested media file path is empty.");
+            State = PlayerState.Error;
+            PlaybackError?.Invoke("Media file path is invalid.");
+            return false;
+        }
+
+        var requestSw = Stopwatch.StartNew();
+        _logger.LogInformation(
+            "[Playback] OpenMediaAsync requested for '{File}' (StartPos={StartMs}ms, HasSwapChain={HasSwapChain}, Prewarmed={Prewarmed}).",
+            Path.GetFileName(filePath),
+            startPositionMs,
+            _coordinator.HasSwapChainOptions,
+            _coordinator.IsPrewarmed);
+
         try
         {
-            _subtitleSettings = _subtitleSettingsService?.GetSettings() ?? _subtitleSettings ?? new SubtitleSettings();
-
-            if (_libVlc == null || _mediaPlayer == null)
+            var execResult = await _coordinator.ExecuteOpenAsync(async ct =>
             {
-                if (_swapChainReadyTcs != null && !_swapChainReadyTcs.Task.IsCompleted)
+                if (!File.Exists(filePath))
                 {
-                    _logger.LogInformation("OpenMediaAsync waiting for WinUI VideoView SwapChain surface to initialize...");
-                    await Task.WhenAny(_swapChainReadyTcs.Task, Task.Delay(2500)).ConfigureAwait(false);
+                    _logger.LogWarning("[Playback] Requested media file does not exist on disk: {Path}", filePath);
+                    State = PlayerState.Error;
+                    PlaybackError?.Invoke($"Media file does not exist: {Path.GetFileName(filePath)}");
+                    return false;
                 }
 
-                EnsureInitialized();
-            }
+                _subtitleSettings = _subtitleSettingsService?.GetSettings() ?? _subtitleSettings ?? new SubtitleSettings();
 
-            if (_libVlc == null || _mediaPlayer == null)
+                if (!_coordinator.HasSwapChainOptions)
+                {
+                    var waitSw = Stopwatch.StartNew();
+                    _logger.LogInformation("[Playback] Waiting off UI thread for VideoView SwapChain readiness...");
+                    var swapOpts = await _coordinator.WaitForSwapChainReadyAsync(SwapChainWaitTimeout, ct).ConfigureAwait(false);
+                    _logger.LogInformation(
+                        "[Playback] SwapChain wait finished in {WaitMs}ms (Ready={Ready}).",
+                        waitSw.ElapsedMilliseconds,
+                        swapOpts is { Length: > 0 });
+                }
+
+                ct.ThrowIfCancellationRequested();
+
+                var initResult = await EnsureInitializedWithSwapChainAsync(ct).ConfigureAwait(false);
+                _logger.LogInformation(
+                    "[Playback] Engine ready in {ElapsedMs}ms (Reused={Reused}, UsedWarmup={UsedWarmup}, HasSwapChain={HasSwapChain}).",
+                    requestSw.ElapsedMilliseconds,
+                    initResult.ReusedExisting,
+                    initResult.UsedWarmup,
+                    initResult.HasSwapChain);
+
+                ct.ThrowIfCancellationRequested();
+                return OpenAndStartOnSession(initResult.Engine, filePath, startPositionMs, requestSw);
+            }).ConfigureAwait(false);
+
+            if (execResult.WasCanceled)
             {
-                _logger.LogError("LibVLC engine failed to initialize prior to opening media.");
+                _logger.LogInformation(
+                    "[Playback] OpenMediaAsync superseded or canceled after {ElapsedMs}ms for '{File}'.",
+                    requestSw.ElapsedMilliseconds,
+                    Path.GetFileName(filePath));
                 return false;
             }
 
-            lock (_seekLock)
-            {
-                _pendingSeekTimeMs = -1;
-            }
-
-            State = PlayerState.Opening;
-
-            // Stop previous media if any
-            if (_mediaPlayer.IsPlaying)
-            {
-                _mediaPlayer.Stop();
-            }
-
-            _currentMedia?.Dispose();
-
-            // Configure media options
-            var media = new Media(_libVlc, filePath, FromType.FromPath);
-            if (startPositionMs > 1000)
-            {
-                var startSec = startPositionMs / 1000.0;
-                media.AddOption($":start-time={startSec:F1}");
-                _logger.LogInformation("Configured start-time offset: {Seconds}s for {File}", startSec, Path.GetFileName(filePath));
-            }
-
-            _currentFilePath = filePath;
-            _currentMedia = media;
-            _mediaPlayer.Media = _currentMedia;
-
-            // Parse metadata asynchronously
-            _ = Task.Run(async () =>
-            {
-                try
-                {
-                    await media.Parse(MediaParseOptions.ParseLocal).ConfigureAwait(false);
-                    RefreshTracks();
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogDebug(ex, "Background media parsing completed with notice.");
-                }
-            });
-
-            // Reset playback rate to 1.0x on new playback
-            SetPlaybackRate(1.0f);
-
-            // Start playback
-            var playStarted = _mediaPlayer.Play();
-            if (!playStarted)
-            {
-                _logger.LogError("MediaPlayer.Play() returned false for file: {Path}", filePath);
-                State = PlayerState.Error;
-                PlaybackError?.Invoke("Failed to start playback for this media file.");
-                return false;
-            }
-
-            // Restore volume and mute state
-            _mediaPlayer.Volume = _volume;
-            _mediaPlayer.Mute = _isMuted;
-
-            if (_audioDelayMs != 0)
-            {
-                _mediaPlayer.SetAudioDelay(_audioDelayMs * 1000);
-            }
-
-            _logger.LogInformation("Playback initiated for file: {Path}", filePath);
-            return true;
+            return execResult.Succeeded;
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Unexpected error opening media file: {Path}", filePath);
+            _logger.LogError(ex, "[Playback] Unexpected error opening media file: {Path}", filePath);
             State = PlayerState.Error;
             PlaybackError?.Invoke($"Error opening media: {ex.Message}");
             return false;
         }
     }
 
-    public void Play()
-    {
-        if (_mediaPlayer != null && !_mediaPlayer.IsPlaying)
-        {
-            _mediaPlayer.Play();
-        }
-    }
-
-    public void Pause()
-    {
-        if (_mediaPlayer != null && _mediaPlayer.IsPlaying)
-        {
-            _mediaPlayer.Pause();
-        }
-    }
-
-    public void TogglePlayPause()
-    {
-        if (_mediaPlayer == null) return;
-        if (_mediaPlayer.IsPlaying)
-        {
-            _mediaPlayer.Pause();
-        }
-        else
-        {
-            _mediaPlayer.Play();
-        }
-    }
-
-    public void Stop()
+    private bool OpenAndStartOnSession(
+        NativeVlcSession session,
+        string filePath,
+        long startPositionMs,
+        Stopwatch requestSw)
     {
         lock (_seekLock)
         {
             _pendingSeekTimeMs = -1;
         }
 
-        if (_mediaPlayer != null)
+        _activeOpenStopwatch = requestSw;
+        Interlocked.Exchange(ref _firstPlayingLogged, 0);
+
+        State = PlayerState.Opening;
+
+        var mp = session.MediaPlayer;
+        if (mp.IsPlaying)
         {
-            _mediaPlayer.Stop();
-            State = PlayerState.Stopped;
+            var stopSw = Stopwatch.StartNew();
+            mp.Stop();
+            _logger.LogDebug("[Playback] Stopped previous media in {ElapsedMs}ms before opening new media.", stopSw.ElapsedMilliseconds);
         }
+
+        var media = new Media(session.LibVlc, filePath, FromType.FromPath);
+        if (startPositionMs > 1000)
+        {
+            var startSec = startPositionMs / 1000.0;
+            media.AddOption($":start-time={startSec:F1}");
+            _logger.LogInformation("[Playback] Configured start-time offset: {Seconds}s for {File}", startSec, Path.GetFileName(filePath));
+        }
+
+        lock (_mediaLock)
+        {
+            var previousMedia = _currentMedia;
+            _currentMedia = media;
+            _currentFilePath = filePath;
+            mp.Media = media;
+            previousMedia?.Dispose();
+        }
+
+        // Reset playback rate to 1.0x without acquiring external gates
+        ApplyPlaybackRateCore(mp, 1.0f);
+
+        var playSw = Stopwatch.StartNew();
+        var playStarted = mp.Play();
+        _logger.LogInformation(
+            "[Playback] MediaPlayer.Play() returned {Started} in {PlayMs}ms (TotalElapsed={TotalMs}ms) for '{File}'.",
+            playStarted,
+            playSw.ElapsedMilliseconds,
+            requestSw.ElapsedMilliseconds,
+            Path.GetFileName(filePath));
+
+        if (!playStarted)
+        {
+            _logger.LogError("[Playback] MediaPlayer.Play() returned false for file: {Path}", filePath);
+            State = PlayerState.Error;
+            PlaybackError?.Invoke("Failed to start playback for this media file.");
+            return false;
+        }
+
+        mp.Volume = _volume;
+        mp.Mute = _isMuted;
+
+        if (_audioDelayMs != 0)
+        {
+            mp.SetAudioDelay(_audioDelayMs * 1000);
+        }
+
+        return true;
+    }
+
+    public void Play()
+    {
+        if (_isDisposed) return;
+
+        _ = _coordinator.ExecuteControlAsync(session =>
+        {
+            var mp = session?.MediaPlayer;
+            if (mp != null && !mp.IsPlaying)
+            {
+                mp.Play();
+            }
+        });
+    }
+
+    public void Pause()
+    {
+        if (_isDisposed) return;
+
+        _ = _coordinator.ExecuteControlAsync(session => PauseSessionCore(session));
+    }
+
+    private static void PauseSessionCore(NativeVlcSession? session)
+    {
+        var mp = session?.MediaPlayer;
+        if (mp != null && mp.IsPlaying)
+        {
+            mp.Pause();
+        }
+    }
+
+    public void TogglePlayPause()
+    {
+        if (_isDisposed) return;
+
+        _ = _coordinator.ExecuteControlAsync(session =>
+        {
+            var mp = session?.MediaPlayer;
+            if (mp == null) return;
+            if (mp.IsPlaying)
+            {
+                mp.Pause();
+            }
+            else
+            {
+                mp.Play();
+            }
+        });
+    }
+
+    public void Stop()
+    {
+        if (_isDisposed) return;
+        _ = StopAsync();
+    }
+
+    public Task StopAsync()
+    {
+        if (_isDisposed)
+        {
+            return Task.CompletedTask;
+        }
+
+        lock (_seekLock)
+        {
+            _pendingSeekTimeMs = -1;
+        }
+
+        return _coordinator.StopAsync(session =>
+        {
+            var mp = session?.MediaPlayer;
+            if (mp == null)
+            {
+                State = PlayerState.Stopped;
+                return Task.CompletedTask;
+            }
+
+            if (mp.IsPlaying || State == PlayerState.Opening || State == PlayerState.Buffering || State == PlayerState.Paused)
+            {
+                var sw = Stopwatch.StartNew();
+                mp.Stop();
+                _logger.LogInformation("[Playback] MediaPlayer.Stop() completed off UI thread in {ElapsedMs}ms.", sw.ElapsedMilliseconds);
+            }
+
+            State = PlayerState.Stopped;
+            return Task.CompletedTask;
+        });
     }
 
     public void Seek(long positionMs)
     {
-        if (_isDisposed || _mediaPlayer == null || _durationMs <= 0) return;
+        var mp = ActiveMediaPlayer;
+        if (_isDisposed || mp == null || _durationMs <= 0) return;
 
         // Clamp safely between [0, duration - 250ms] to avoid EOF hanging
         var maxSeekable = Math.Max(0, _durationMs - 250);
         var clampedTime = Math.Clamp(positionMs, 0, maxSeekable);
 
-        // Optimistically update position cache immediately
         _positionMs = clampedTime;
         _positionRatio = _durationMs > 0 ? (float)clampedTime / _durationMs : 0f;
 
@@ -527,9 +808,10 @@ public sealed class VlcPlayerService : IVlcPlayerService
         while (true)
         {
             long targetMs;
+            var mp = ActiveMediaPlayer;
             lock (_seekLock)
             {
-                if (_pendingSeekTimeMs < 0 || _mediaPlayer == null || _isDisposed)
+                if (_pendingSeekTimeMs < 0 || mp == null || _isDisposed)
                 {
                     _isSeekWorkerRunning = false;
                     _pendingSeekTimeMs = -1;
@@ -542,9 +824,10 @@ public sealed class VlcPlayerService : IVlcPlayerService
 
             try
             {
-                if (_mediaPlayer != null && !_isDisposed)
+                mp = ActiveMediaPlayer;
+                if (mp != null && !_isDisposed)
                 {
-                    _mediaPlayer.Time = targetMs;
+                    mp.Time = targetMs;
                     _positionMs = targetMs;
                     if (_durationMs > 0)
                     {
@@ -558,17 +841,15 @@ public sealed class VlcPlayerService : IVlcPlayerService
                 _logger.LogWarning(ex, "Background LibVLC seek to {TargetMs}ms failed.", targetMs);
             }
 
-            // Brief throttle window (35ms) to let decoder settle and allow coalescing of rapid slider events
             await Task.Delay(35).ConfigureAwait(false);
         }
     }
 
     public void SeekRelative(long deltaMs)
     {
-        if (_isDisposed || _mediaPlayer == null || _durationMs <= 0) return;
-        var currentTime = _positionMs;
-        var targetTime = currentTime + deltaMs;
-        Seek(targetTime);
+        var mp = ActiveMediaPlayer;
+        if (_isDisposed || mp == null || _durationMs <= 0) return;
+        Seek(_positionMs + deltaMs);
     }
 
     public void SetVolume(int volume)
@@ -579,12 +860,13 @@ public sealed class VlcPlayerService : IVlcPlayerService
             _previousVolume = _volume;
         }
 
-        if (_mediaPlayer != null)
+        var mp = ActiveMediaPlayer;
+        if (mp != null)
         {
-            _mediaPlayer.Volume = _volume;
+            mp.Volume = _volume;
             if (_isMuted && _volume > 0)
             {
-                _mediaPlayer.Mute = false;
+                mp.Mute = false;
                 _isMuted = false;
             }
         }
@@ -593,13 +875,15 @@ public sealed class VlcPlayerService : IVlcPlayerService
 
     public void ToggleMute()
     {
-        if (_mediaPlayer != null)
+        var mp = ActiveMediaPlayer;
+        if (mp != null)
         {
             _isMuted = !_isMuted;
-            _mediaPlayer.Mute = _isMuted;
+            mp.Mute = _isMuted;
             if (!_isMuted && _volume == 0)
             {
                 SetVolume(_previousVolume > 0 ? _previousVolume : 100);
+                return;
             }
         }
         else
@@ -611,42 +895,43 @@ public sealed class VlcPlayerService : IVlcPlayerService
 
     public void SetPlaybackRate(float rate)
     {
+        ApplyPlaybackRateCore(ActiveMediaPlayer, rate);
+    }
+
+    private void ApplyPlaybackRateCore(MediaPlayer? mp, float rate)
+    {
         rate = (float)Math.Round(Math.Clamp(rate, 0.1f, 2.0f), 1);
         _playbackRate = rate;
-        if (_mediaPlayer != null)
-        {
-            _mediaPlayer.SetRate(rate);
-        }
+        mp?.SetRate(rate);
         PlaybackRateChanged?.Invoke(_playbackRate);
     }
 
     public bool SetAudioTrack(int trackId)
     {
-        if (_mediaPlayer == null) return false;
-        var result = _mediaPlayer.SetAudioTrack(trackId);
+        var mp = ActiveMediaPlayer;
+        if (mp == null) return false;
+        var result = mp.SetAudioTrack(trackId);
         RefreshTracks();
         return result;
     }
 
     public bool SetSubtitleTrack(int trackId)
     {
-        if (_mediaPlayer == null) return false;
+        var mp = ActiveMediaPlayer;
+        if (mp == null) return false;
         var savedVol = _volume;
         var savedMute = _isMuted;
-        var result = _mediaPlayer.SetSpu(trackId);
+        var result = mp.SetSpu(trackId);
         RefreshTracks();
 
         // Ensure audio volume and mute state are never altered by SPU track changes
-        if (_mediaPlayer != null)
+        if (mp.Mute != savedMute)
         {
-            if (_mediaPlayer.Mute != savedMute)
-            {
-                _mediaPlayer.Mute = savedMute;
-            }
-            if (_mediaPlayer.Volume != savedVol && savedVol > 0)
-            {
-                _mediaPlayer.Volume = savedVol;
-            }
+            mp.Mute = savedMute;
+        }
+        if (mp.Volume != savedVol && savedVol > 0)
+        {
+            mp.Volume = savedVol;
         }
         _isMuted = savedMute;
         _volume = savedVol;
@@ -661,14 +946,14 @@ public sealed class VlcPlayerService : IVlcPlayerService
             return Task.FromResult(false);
         }
 
-        if (_mediaPlayer == null) return Task.FromResult(false);
+        var mp = ActiveMediaPlayer;
+        if (mp == null) return Task.FromResult(false);
 
         try
         {
             _externalAudioPath = audioFilePath;
             var fileUri = new Uri(audioFilePath).AbsoluteUri;
-
-            var success = _mediaPlayer.AddSlave(MediaSlaveType.Audio, fileUri, select: true);
+            var success = mp.AddSlave(MediaSlaveType.Audio, fileUri, select: true);
             _logger.LogInformation("Attached external audio slave {Path}, success: {Result}", audioFilePath, success);
 
             RefreshTracks();
@@ -705,9 +990,10 @@ public sealed class VlcPlayerService : IVlcPlayerService
     public void SetAudioDelay(long delayMs)
     {
         _audioDelayMs = Math.Clamp(delayMs, -10000, 10000);
-        if (_mediaPlayer != null)
+        var mp = ActiveMediaPlayer;
+        if (mp != null)
         {
-            _mediaPlayer.SetAudioDelay(_audioDelayMs * 1000);
+            mp.SetAudioDelay(_audioDelayMs * 1000);
             _logger.LogInformation("Applied audio delay: {DelayMs} ms", _audioDelayMs);
         }
         AudioDelayChanged?.Invoke(_audioDelayMs);
@@ -726,14 +1012,14 @@ public sealed class VlcPlayerService : IVlcPlayerService
             return Task.FromResult(false);
         }
 
-        if (_mediaPlayer == null) return Task.FromResult(false);
+        var mp = ActiveMediaPlayer;
+        if (mp == null) return Task.FromResult(false);
 
         try
         {
             _externalSubtitlePath = subtitleFilePath;
             var fileUri = new Uri(subtitleFilePath).AbsoluteUri;
-
-            var success = _mediaPlayer.AddSlave(MediaSlaveType.Subtitle, fileUri, select: true);
+            var success = mp.AddSlave(MediaSlaveType.Subtitle, fileUri, select: true);
             _logger.LogInformation("Attached external subtitle slave {Path}, success: {Result}", subtitleFilePath, success);
 
             RefreshTracks();
@@ -756,7 +1042,7 @@ public sealed class VlcPlayerService : IVlcPlayerService
 
     public async Task ApplySubtitleSettingsAsync(SubtitleSettings settings)
     {
-        if (settings == null) throw new ArgumentNullException(nameof(settings));
+        ArgumentNullException.ThrowIfNull(settings);
         _subtitleSettings = settings.Clone();
 
         if (_subtitleSettingsService != null)
@@ -764,9 +1050,10 @@ public sealed class VlcPlayerService : IVlcPlayerService
             await _subtitleSettingsService.SaveSettingsAsync(settings).ConfigureAwait(false);
         }
 
-        // Reconfigure LibVLC with updated freetype parameters while preserving state
-        if (!string.IsNullOrEmpty(_currentFilePath) && File.Exists(_currentFilePath))
+        // Reconfigure LibVLC with updated freetype parameters cleanly off the UI thread
+        if (!string.IsNullOrEmpty(_currentFilePath))
         {
+            var currentFile = _currentFilePath;
             var pos = _positionMs;
             var wasPlaying = IsPlaying;
             var audioTrack = CurrentAudioTrackId;
@@ -776,69 +1063,68 @@ public sealed class VlcPlayerService : IVlcPlayerService
             var targetVolume = _volume;
             var targetMuted = _isMuted;
 
-            _isApplyingSubtitleSettings = true;
-            try
+            _coordinator.CancelPendingOpen();
+            await _coordinator.ExecuteSerializedAsync(async (_, ct) =>
             {
-                lock (_lock)
+                if (!File.Exists(currentFile))
                 {
-                    if (_mediaPlayer != null)
-                    {
-                        UnhookMediaPlayerEvents(_mediaPlayer);
-                        if (_mediaPlayer.IsPlaying)
-                        {
-                            _mediaPlayer.Stop();
-                        }
-                        _mediaPlayer.Dispose();
-                        _mediaPlayer = null;
-                    }
-                    _currentMedia?.Dispose();
-                    _currentMedia = null;
-                    _libVlc?.Dispose();
-                    _libVlc = null;
+                    return false;
                 }
 
-                EnsureInitializedWithSwapChain(_swapChainOptions);
-                var opened = await OpenMediaAsync(_currentFilePath, pos).ConfigureAwait(false);
-
-                if (opened)
+                _isApplyingSubtitleSettings = true;
+                try
                 {
-                    if (_mediaPlayer != null)
+                    lock (_mediaLock)
                     {
-                        _mediaPlayer.Volume = targetVolume;
-                        _mediaPlayer.Mute = targetMuted;
+                        _currentMedia?.Dispose();
+                        _currentMedia = null;
                     }
+
+                    var initResult = await EnsureInitializedWithSwapChainAsync(ct, forceRecreate: true).ConfigureAwait(false);
+                    var session = initResult.Engine;
+                    var reopenSw = Stopwatch.StartNew();
+                    var opened = OpenAndStartOnSession(session, currentFile, pos, reopenSw);
+
+                    if (opened)
+                    {
+                        session.MediaPlayer.Volume = targetVolume;
+                        session.MediaPlayer.Mute = targetMuted;
+                        _volume = targetVolume;
+                        _isMuted = targetMuted;
+
+                        if (!string.IsNullOrEmpty(extAudio) && File.Exists(extAudio))
+                        {
+                            session.MediaPlayer.AddSlave(MediaSlaveType.Audio, new Uri(extAudio).AbsoluteUri, select: true);
+                        }
+                        if (!string.IsNullOrEmpty(extSub) && File.Exists(extSub))
+                        {
+                            session.MediaPlayer.AddSlave(MediaSlaveType.Subtitle, new Uri(extSub).AbsoluteUri, select: true);
+                        }
+                        if (audioTrack != -1)
+                        {
+                            session.MediaPlayer.SetAudioTrack(audioTrack);
+                        }
+                        if (subTrack != -1)
+                        {
+                            session.MediaPlayer.SetSpu(subTrack);
+                        }
+                        if (!wasPlaying)
+                        {
+                            PauseSessionCore(session);
+                        }
+                        RefreshTracks();
+                    }
+
+                    return opened;
+                }
+                finally
+                {
+                    _isApplyingSubtitleSettings = false;
                     _volume = targetVolume;
                     _isMuted = targetMuted;
-
-                    if (!string.IsNullOrEmpty(extAudio) && File.Exists(extAudio))
-                    {
-                        await AddExternalAudioAsync(extAudio).ConfigureAwait(false);
-                    }
-                    if (!string.IsNullOrEmpty(extSub) && File.Exists(extSub))
-                    {
-                        await AddExternalSubtitleAsync(extSub).ConfigureAwait(false);
-                    }
-                    if (audioTrack != -1)
-                    {
-                        SetAudioTrack(audioTrack);
-                    }
-                    if (subTrack != -1)
-                    {
-                        SetSubtitleTrack(subTrack);
-                    }
-                    if (!wasPlaying)
-                    {
-                        Pause();
-                    }
+                    VolumeChanged?.Invoke(_volume, _isMuted);
                 }
-            }
-            finally
-            {
-                _isApplyingSubtitleSettings = false;
-                _volume = targetVolume;
-                _isMuted = targetMuted;
-                VolumeChanged?.Invoke(_volume, _isMuted);
-            }
+            }).ConfigureAwait(false);
         }
 
         SubtitleSettingsChanged?.Invoke();
@@ -846,51 +1132,60 @@ public sealed class VlcPlayerService : IVlcPlayerService
 
     private void RefreshTracks()
     {
-        if (_mediaPlayer == null) return;
+        var mp = ActiveMediaPlayer;
+        if (_isDisposed || mp == null) return;
 
         try
         {
-            var audioList = new List<PlayerTrackInfo>();
-            var rawAudio = _mediaPlayer.AudioTrackDescription;
-            if (rawAudio != null)
-            {
-                var currentAudioId = _mediaPlayer.AudioTrack;
-                foreach (var t in rawAudio)
-                {
-                    if (t.Id != -1) // -1 is disable/none
-                    {
-                        var trackName = t.Name ?? $"Audio Track {t.Id}";
-                        if (!string.IsNullOrEmpty(_externalAudioPath) && t.Id == currentAudioId)
-                        {
-                            trackName = $"{trackName} (External: {Path.GetFileName(_externalAudioPath)})";
-                        }
-                        audioList.Add(new PlayerTrackInfo(t.Id, trackName, "Unknown", t.Id == currentAudioId));
-                    }
-                }
-            }
-            AudioTracks = audioList;
+            IReadOnlyList<PlayerTrackInfo> audioSnapshot;
+            IReadOnlyList<PlayerTrackInfo> subSnapshot;
 
-            var subList = new List<PlayerTrackInfo>();
-            var rawSubs = _mediaPlayer.SpuDescription;
-            if (rawSubs != null)
+            lock (_tracksLock)
             {
-                var currentSpuId = _mediaPlayer.Spu;
-                // Add explicit "Off" track option
-                subList.Add(new PlayerTrackInfo(-1, "Off", "None", currentSpuId == -1));
-                foreach (var s in rawSubs)
+                var audioList = new List<PlayerTrackInfo>();
+                var rawAudio = mp.AudioTrackDescription;
+                if (rawAudio != null)
                 {
-                    if (s.Id != -1)
+                    var currentAudioId = mp.AudioTrack;
+                    foreach (var t in rawAudio)
                     {
-                        var subName = s.Name ?? $"Subtitle {s.Id}";
-                        if (!string.IsNullOrEmpty(_externalSubtitlePath) && s.Id == currentSpuId)
+                        if (t.Id != -1)
                         {
-                            subName = $"{subName} (External: {Path.GetFileName(_externalSubtitlePath)})";
+                            var trackName = t.Name ?? $"Audio Track {t.Id}";
+                            if (!string.IsNullOrEmpty(_externalAudioPath) && t.Id == currentAudioId)
+                            {
+                                trackName = $"{trackName} (External: {Path.GetFileName(_externalAudioPath)})";
+                            }
+                            audioList.Add(new PlayerTrackInfo(t.Id, trackName, "Unknown", t.Id == currentAudioId));
                         }
-                        subList.Add(new PlayerTrackInfo(s.Id, subName, "Unknown", s.Id == currentSpuId));
                     }
                 }
+
+                var subList = new List<PlayerTrackInfo>();
+                var rawSubs = mp.SpuDescription;
+                if (rawSubs != null)
+                {
+                    var currentSpuId = mp.Spu;
+                    subList.Add(new PlayerTrackInfo(-1, "Off", "None", currentSpuId == -1));
+                    foreach (var s in rawSubs)
+                    {
+                        if (s.Id != -1)
+                        {
+                            var subName = s.Name ?? $"Subtitle {s.Id}";
+                            if (!string.IsNullOrEmpty(_externalSubtitlePath) && s.Id == currentSpuId)
+                            {
+                                subName = $"{subName} (External: {Path.GetFileName(_externalSubtitlePath)})";
+                            }
+                            subList.Add(new PlayerTrackInfo(s.Id, subName, "Unknown", s.Id == currentSpuId));
+                        }
+                    }
+                }
+
+                audioSnapshot = audioList;
+                subSnapshot = subList;
+                AudioTracks = audioSnapshot;
+                SubtitleTracks = subSnapshot;
             }
-            SubtitleTracks = subList;
 
             TracksChanged?.Invoke();
         }
@@ -902,6 +1197,15 @@ public sealed class VlcPlayerService : IVlcPlayerService
 
     private void OnPlaying(object? sender, EventArgs e)
     {
+        if (Interlocked.Exchange(ref _firstPlayingLogged, 1) == 0)
+        {
+            var elapsedMs = _activeOpenStopwatch?.ElapsedMilliseconds ?? -1;
+            _logger.LogInformation(
+                "[Playback] First LibVLC Playing state reached ({ElapsedMs}ms since OpenMedia request) for '{File}'.",
+                elapsedMs,
+                Path.GetFileName(_currentFilePath ?? string.Empty));
+        }
+
         State = PlayerState.Playing;
         RefreshTracks();
     }
@@ -924,6 +1228,7 @@ public sealed class VlcPlayerService : IVlcPlayerService
 
     private void OnEncounteredError(object? sender, EventArgs e)
     {
+        _logger.LogWarning("[Playback] LibVLC reported EncounteredError for '{File}'.", _currentFilePath);
         State = PlayerState.Error;
         PlaybackError?.Invoke("An error occurred during video decoding.");
     }
@@ -965,41 +1270,58 @@ public sealed class VlcPlayerService : IVlcPlayerService
 
     public void Dispose()
     {
-        lock (_lock)
+        if (_isDisposed) return;
+        _isDisposed = true;
+
+        lock (_seekLock)
         {
-            if (_isDisposed) return;
-            _isDisposed = true;
+            _pendingSeekTimeMs = -1;
+        }
 
-            lock (_seekLock)
-            {
-                _pendingSeekTimeMs = -1;
-            }
-
+        if (_attachedVideoView != null)
+        {
+            var vv = _attachedVideoView;
+            _attachedVideoView = null;
             try
             {
-                if (_mediaPlayer != null)
+                if (vv.DispatcherQueue != null && !vv.DispatcherQueue.HasThreadAccess)
                 {
-                    UnhookMediaPlayerEvents(_mediaPlayer);
-                    if (_mediaPlayer.IsPlaying)
+                    vv.DispatcherQueue.TryEnqueue(() =>
                     {
-                        _mediaPlayer.Stop();
-                    }
-                    _mediaPlayer.Dispose();
-                    _mediaPlayer = null;
+                        vv.Initialized -= OnVideoViewInitialized;
+                        vv.Unloaded -= OnVideoViewUnloaded;
+                    });
                 }
+                else
+                {
+                    vv.Initialized -= OnVideoViewInitialized;
+                    vv.Unloaded -= OnVideoViewUnloaded;
+                }
+            }
+            catch { }
+        }
 
+        try
+        {
+            var engine = _coordinator.CurrentEngine;
+            if (engine != null)
+            {
+                UnhookMediaPlayerEvents(engine.MediaPlayer);
+            }
+
+            _coordinator.Dispose();
+
+            lock (_mediaLock)
+            {
                 _currentMedia?.Dispose();
                 _currentMedia = null;
-
-                _libVlc?.Dispose();
-                _libVlc = null;
-
-                _logger.LogInformation("VlcPlayerService disposed cleanly.");
             }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Exception during VlcPlayerService disposal.");
-            }
+
+            _logger.LogInformation("VlcPlayerService disposed cleanly.");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Exception during VlcPlayerService disposal.");
         }
     }
 }

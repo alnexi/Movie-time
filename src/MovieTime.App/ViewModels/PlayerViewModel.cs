@@ -94,6 +94,9 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
 
     private DateTime _lastSavedProgressTime = DateTime.MinValue;
     private readonly SemaphoreSlim _saveProgressLock = new(1, 1);
+    private readonly object _playbackSessionLock = new();
+    private long _playbackSessionId;
+    private System.Threading.CancellationTokenSource? _playbackSessionCts;
 
     public event Action<string>? NavigationRequested;
     public event Action<bool>? FullscreenToggled;
@@ -546,8 +549,8 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         PlayPreviousInPlaylistCommand = new RelayCommand(async () => await PlayPreviousInPlaylistAsync());
         NavigateHomeCommand = new AsyncRelayCommand(async () =>
         {
-            await StopPlaybackAsync();
-            NavigationRequested?.Invoke("Home");
+            await StopPlaybackAsync().ConfigureAwait(false);
+            RunOnUi(() => NavigationRequested?.Invoke("Home"));
         });
 
         HookPlayerEvents();
@@ -581,106 +584,210 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         _playerService.VolumeChanged -= OnPlayerVolumeChanged;
     }
 
-    public async Task InitializeAsync(string filePath, int? movieId = null, int? episodeId = null)
+    private (long SessionId, System.Threading.CancellationTokenSource Cts) BeginPlaybackSession()
     {
-        _filePath = filePath ?? string.Empty;
-        _movieId = movieId ?? 0;
-        _episodeId = episodeId ?? 0;
-        HasError = false;
-        ErrorMessage = null;
-        IsControlsVisible = true;
+        System.Threading.CancellationTokenSource? previous;
+        var next = new System.Threading.CancellationTokenSource();
+        long sessionId;
 
-        // Restore global persistent subtitle appearance preferences
-        _subtitleSettings = _subtitleSettingsService?.GetSettings() ?? _playerService.CurrentSubtitleSettings ?? _subtitleSettings;
-        NotifySubtitleSettingsChanged();
-
-        if (string.IsNullOrWhiteSpace(_filePath) || !File.Exists(_filePath))
+        lock (_playbackSessionLock)
         {
-            HasError = true;
-            ErrorMessage = $"Local media file could not be found:\n{_filePath}";
-            StopHudInactivityTimer();
-            _logger.LogWarning("Playback failed: file does not exist: {Path}", _filePath);
-            return;
+            sessionId = ++_playbackSessionId;
+            previous = _playbackSessionCts;
+            _playbackSessionCts = next;
         }
 
-        // 1. Resolve Movie, TV Episode, and MediaFile metadata from SQLite
-        await ResolveMetadataAsync();
+        try { previous?.Cancel(); } catch { }
+        return (sessionId, next);
+    }
 
-        // 2. Check for saved resume position in SQLite
-        long resumePositionMs = 0;
-        if (_mediaFileId > 0)
+    private void ReleasePlaybackSessionCts(long sessionId, System.Threading.CancellationTokenSource cts)
+    {
+        lock (_playbackSessionLock)
         {
-            var saved = await _progressRepository.GetByMediaFileIdAsync(_mediaFileId);
-            if (saved != null && !saved.IsFinished && saved.DurationTicks > 0)
+            if (_playbackSessionId == sessionId && ReferenceEquals(_playbackSessionCts, cts))
             {
-                var savedMs = saved.PositionTicks / TimeSpan.TicksPerMillisecond;
-                var totalMs = saved.DurationTicks / TimeSpan.TicksPerMillisecond;
-
-                // Resume if watched > 10 seconds and more than 30 seconds before the end
-                if (savedMs > 10_000 && (totalMs <= 0 || savedMs < totalMs - 30_000))
-                {
-                    resumePositionMs = savedMs;
-                    _logger.LogInformation("Resuming media from saved progress: {Seconds}s", resumePositionMs / 1000);
-                }
+                _playbackSessionCts = null;
             }
         }
 
-        // 3. Open media with native LibVLC
-        var opened = await _playerService.OpenMediaAsync(_filePath, resumePositionMs);
-        if (!opened)
+        try { cts.Dispose(); } catch { }
+    }
+
+    private void CancelPlaybackSession()
+    {
+        System.Threading.CancellationTokenSource? current;
+        lock (_playbackSessionLock)
         {
-            HasError = true;
-            ErrorMessage = "LibVLC was unable to open or decode this video file.";
-            StopHudInactivityTimer();
+            _playbackSessionId++;
+            current = _playbackSessionCts;
+            _playbackSessionCts = null;
         }
-        else
+
+        try { current?.Cancel(); } catch { }
+    }
+
+    private bool IsCurrentPlaybackSession(long sessionId)
+    {
+        lock (_playbackSessionLock)
         {
-            TriggerInteraction();
+            return !_disposed && _playbackSessionId == sessionId;
         }
     }
 
-    private async Task ResolveMetadataAsync()
+    public async Task InitializeAsync(string filePath, int? movieId = null, int? episodeId = null)
+    {
+        var (sessionId, sessionCts) = BeginPlaybackSession();
+        var sessionCt = sessionCts.Token;
+        var targetPath = filePath ?? string.Empty;
+        _filePath = targetPath;
+        _movieId = movieId ?? 0;
+        _episodeId = episodeId ?? 0;
+
+        // Restore global persistent subtitle appearance preferences
+        _subtitleSettings = _subtitleSettingsService?.GetSettings() ?? _playerService.CurrentSubtitleSettings ?? _subtitleSettings;
+        RunOnUi(() =>
+        {
+            HasError = false;
+            ErrorMessage = null;
+            IsControlsVisible = true;
+            NotifySubtitleSettingsChanged();
+        });
+
+        try
+        {
+            bool exists = !string.IsNullOrWhiteSpace(targetPath)
+                && await Task.Run(() => File.Exists(targetPath), sessionCt).ConfigureAwait(false);
+
+            if (!IsCurrentPlaybackSession(sessionId) || sessionCt.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (!exists)
+            {
+                RunOnUi(() =>
+                {
+                    HasError = true;
+                    ErrorMessage = $"Local media file could not be found:\n{targetPath}";
+                    StopHudInactivityTimer();
+                });
+                _logger.LogWarning("Playback failed: file does not exist: {Path}", targetPath);
+                return;
+            }
+
+            // 1. Resolve Movie, TV Episode, and MediaFile metadata from SQLite off UI synchronization context
+            await ResolveMetadataAsync(sessionId, sessionCt).ConfigureAwait(false);
+            if (!IsCurrentPlaybackSession(sessionId) || sessionCt.IsCancellationRequested)
+            {
+                return;
+            }
+
+            // 2. Check for saved resume position in SQLite
+            long resumePositionMs = 0;
+            if (_mediaFileId > 0)
+            {
+                var saved = await _progressRepository.GetByMediaFileIdAsync(_mediaFileId).ConfigureAwait(false);
+                if (!IsCurrentPlaybackSession(sessionId) || sessionCt.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                if (saved != null && !saved.IsFinished && saved.DurationTicks > 0)
+                {
+                    var savedMs = saved.PositionTicks / TimeSpan.TicksPerMillisecond;
+                    var totalMs = saved.DurationTicks / TimeSpan.TicksPerMillisecond;
+
+                    // Resume if watched > 10 seconds and more than 30 seconds before the end
+                    if (savedMs > 10_000 && (totalMs <= 0 || savedMs < totalMs - 30_000))
+                    {
+                        resumePositionMs = savedMs;
+                        _logger.LogInformation("Resuming media from saved progress: {Seconds}s", resumePositionMs / 1000);
+                    }
+                }
+            }
+
+            // 3. Open media with native LibVLC asynchronously off the UI thread
+            var opened = await _playerService.OpenMediaAsync(targetPath, resumePositionMs).ConfigureAwait(false);
+            if (!IsCurrentPlaybackSession(sessionId) || sessionCt.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (!opened)
+            {
+                RunOnUi(() =>
+                {
+                    HasError = true;
+                    ErrorMessage = "LibVLC was unable to open or decode this video file.";
+                    StopHudInactivityTimer();
+                });
+            }
+            else
+            {
+                TriggerInteraction();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            _logger.LogInformation("Playback initialization superseded or stopped before opening media for '{Path}'.", targetPath);
+        }
+        finally
+        {
+            ReleasePlaybackSessionCts(sessionId, sessionCts);
+        }
+    }
+
+    private async Task ResolveMetadataAsync(long sessionId, System.Threading.CancellationToken cancellationToken)
     {
         Movie? movie = null;
         Episode? episode = null;
 
         if (_movieId > 0)
         {
-            movie = await _movieRepository.GetByIdAsync(_movieId);
+            movie = await _movieRepository.GetByIdAsync(_movieId).ConfigureAwait(false);
         }
 
         if (_episodeId > 0 && _episodeRepository != null)
         {
-            episode = await _episodeRepository.GetByIdAsync(_episodeId);
+            episode = await _episodeRepository.GetByIdAsync(_episodeId).ConfigureAwait(false);
         }
 
         MediaFile? mediaFile = null;
         if (!string.IsNullOrWhiteSpace(_filePath))
         {
-            mediaFile = await _mediaFileRepository.GetByPathAsync(_filePath);
+            mediaFile = await _mediaFileRepository.GetByPathAsync(_filePath).ConfigureAwait(false);
             if (mediaFile != null)
             {
                 _mediaFileId = mediaFile.Id;
                 if (movie == null && mediaFile.MovieId.HasValue)
                 {
                     _movieId = mediaFile.MovieId.Value;
-                    movie = await _movieRepository.GetByIdAsync(_movieId);
+                    movie = await _movieRepository.GetByIdAsync(_movieId).ConfigureAwait(false);
                 }
                 if (episode == null && mediaFile.EpisodeId.HasValue && _episodeRepository != null)
                 {
                     _episodeId = mediaFile.EpisodeId.Value;
-                    episode = await _episodeRepository.GetByIdAsync(_episodeId);
+                    episode = await _episodeRepository.GetByIdAsync(_episodeId).ConfigureAwait(false);
                 }
             }
         }
 
+        if (!IsCurrentPlaybackSession(sessionId) || cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+
+        string titleText;
+        string subtitleText;
+
         if (episode != null)
         {
             _seriesId = episode.SeriesId;
-            Season? season = _seasonRepository != null ? await _seasonRepository.GetByIdAsync(episode.SeasonId) : null;
-            Series? series = _seriesRepository != null ? await _seriesRepository.GetByIdAsync(episode.SeriesId) : null;
+            Season? season = _seasonRepository != null ? await _seasonRepository.GetByIdAsync(episode.SeasonId).ConfigureAwait(false) : null;
+            Series? series = _seriesRepository != null ? await _seriesRepository.GetByIdAsync(episode.SeriesId).ConfigureAwait(false) : null;
 
-            MovieTitle = series?.Title ?? "TV Episode";
+            titleText = series?.Title ?? "TV Episode";
             var sNum = season?.SeasonNumber ?? 1;
             var parts = new System.Collections.Generic.List<string>
             {
@@ -696,11 +803,11 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
                 if (!string.IsNullOrWhiteSpace(mediaFile.VideoCodec)) parts.Add(mediaFile.VideoCodec.ToUpperInvariant());
             }
 
-            ContextSubtitle = string.Join(" • ", parts);
+            subtitleText = string.Join(" • ", parts);
         }
         else if (movie != null)
         {
-            MovieTitle = movie.Title;
+            titleText = movie.Title;
             var parts = new System.Collections.Generic.List<string>();
             if (movie.ReleaseYear.HasValue && movie.ReleaseYear.Value > 0) parts.Add(movie.ReleaseYear.Value.ToString());
             if (!string.IsNullOrWhiteSpace(movie.Edition)) parts.Add(movie.Edition);
@@ -714,29 +821,39 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
                 if (!string.IsNullOrWhiteSpace(mediaFile.VideoCodec)) parts.Add(mediaFile.VideoCodec.ToUpperInvariant());
             }
 
-            ContextSubtitle = string.Join(" • ", parts);
+            subtitleText = string.Join(" • ", parts);
         }
         else
         {
-            MovieTitle = Path.GetFileNameWithoutExtension(_filePath);
-            ContextSubtitle = Path.GetExtension(_filePath).TrimStart('.').ToUpperInvariant();
+            titleText = Path.GetFileNameWithoutExtension(_filePath);
+            subtitleText = Path.GetExtension(_filePath).TrimStart('.').ToUpperInvariant();
         }
 
-        // Info details
-        if (mediaFile != null)
+        RunOnUi(() =>
         {
-            ResolutionDisplay = mediaFile.VideoWidth.HasValue && mediaFile.VideoHeight.HasValue
-                ? $"{mediaFile.VideoWidth} x {mediaFile.VideoHeight}"
-                : "Unknown";
-            VideoCodecDisplay = mediaFile.VideoCodec ?? "Unknown";
-            AudioCodecDisplay = mediaFile.AudioCodec ?? "Unknown";
-            FormatDisplay = mediaFile.ContainerFormat?.ToUpperInvariant() ?? Path.GetExtension(_filePath).TrimStart('.').ToUpperInvariant();
-            if (mediaFile.SizeBytes > 0)
+            if (!IsCurrentPlaybackSession(sessionId))
             {
-                double gb = mediaFile.SizeBytes / (1024.0 * 1024.0 * 1024.0);
-                FileSizeDisplay = $"{gb:F1} GB";
+                return;
             }
-        }
+
+            MovieTitle = titleText;
+            ContextSubtitle = subtitleText;
+
+            if (mediaFile != null)
+            {
+                ResolutionDisplay = mediaFile.VideoWidth.HasValue && mediaFile.VideoHeight.HasValue
+                    ? $"{mediaFile.VideoWidth} x {mediaFile.VideoHeight}"
+                    : "Unknown";
+                VideoCodecDisplay = mediaFile.VideoCodec ?? "Unknown";
+                AudioCodecDisplay = mediaFile.AudioCodec ?? "Unknown";
+                FormatDisplay = mediaFile.ContainerFormat?.ToUpperInvariant() ?? Path.GetExtension(_filePath).TrimStart('.').ToUpperInvariant();
+                if (mediaFile.SizeBytes > 0)
+                {
+                    double gb = mediaFile.SizeBytes / (1024.0 * 1024.0 * 1024.0);
+                    FileSizeDisplay = $"{gb:F1} GB";
+                }
+            }
+        });
     }
 
     public void OnPlayPause()
@@ -1145,10 +1262,12 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
 
     public async Task StopPlaybackAsync()
     {
+        CancelPlaybackSession();
+
         await _saveProgressLock.WaitAsync().ConfigureAwait(false);
         try
         {
-            await SaveProgressAsync(isFinished: false);
+            await SaveProgressAsync(isFinished: false).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -1158,12 +1277,23 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         {
             _isDraggingSlider = false;
             StopHudInactivityTimer();
-            _playerService.Stop();
-            if (IsFullscreen)
+            try
             {
-                IsFullscreen = false;
-                FullscreenToggled?.Invoke(false);
+                await _playerService.StopAsync().ConfigureAwait(false);
             }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Non-fatal error stopping player service.");
+            }
+
+            RunOnUi(() =>
+            {
+                if (IsFullscreen)
+                {
+                    IsFullscreen = false;
+                    FullscreenToggled?.Invoke(false);
+                }
+            });
             _saveProgressLock.Release();
         }
     }
@@ -1175,20 +1305,23 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
 
     public async void OnBack()
     {
-        await StopPlaybackAsync();
+        await StopPlaybackAsync().ConfigureAwait(false);
 
-        if (_seriesId > 0)
+        RunOnUi(() =>
         {
-            NavigationRequested?.Invoke($"SeriesDetails:{_seriesId}");
-        }
-        else if (_episodeId > 0)
-        {
-            NavigationRequested?.Invoke("TVShows");
-        }
-        else
-        {
-            NavigationRequested?.Invoke(_movieId > 0 ? $"MovieDetails:{_movieId}" : "Movies");
-        }
+            if (_seriesId > 0)
+            {
+                NavigationRequested?.Invoke($"SeriesDetails:{_seriesId}");
+            }
+            else if (_episodeId > 0)
+            {
+                NavigationRequested?.Invoke("TVShows");
+            }
+            else
+            {
+                NavigationRequested?.Invoke(_movieId > 0 ? $"MovieDetails:{_movieId}" : "Movies");
+            }
+        });
     }
 
     private async Task SaveProgressAsync(bool isFinished)
@@ -1483,6 +1616,7 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
             _hudInactivityTimer.Dispose();
         }
 
+        CancelPlaybackSession();
         UnhookPlayerEvents();
         _playerService.Stop();
         _volumeFeedbackTimer?.Dispose();
