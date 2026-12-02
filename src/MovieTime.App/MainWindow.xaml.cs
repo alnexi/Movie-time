@@ -234,6 +234,11 @@ public sealed partial class MainWindow : Window
         {
             NavigateToSettings(openUpdatesTab: true);
         }
+        else if (string.Equals(target, "MLibrary", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(target, "MediaLibraries", StringComparison.OrdinalIgnoreCase))
+        {
+            NavigateToSettings(openUpdatesTab: false, targetTabIndex: 0);
+        }
         else if (string.Equals(target, "Settings", StringComparison.OrdinalIgnoreCase))
         {
             NavigateToSettings();
@@ -244,9 +249,16 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private void DismissHomeMenus()
+    {
+        HomeViewModel.IsNavigationMenuOpen = false;
+        HomeViewModel.IsSidebarOpen = false;
+    }
+
     public void NavigateToMovies()
     {
         ExitPlayerMode();
+        DismissHomeMenus();
         MainHomeView.Visibility = Visibility.Collapsed;
         MainSettingsView.Visibility = Visibility.Collapsed;
         MainMovieDetailsView.Visibility = Visibility.Collapsed;
@@ -262,6 +274,7 @@ public sealed partial class MainWindow : Window
     public void NavigateToTvShows()
     {
         ExitPlayerMode();
+        DismissHomeMenus();
         MainHomeView.Visibility = Visibility.Collapsed;
         MainMoviesView.Visibility = Visibility.Collapsed;
         MainSettingsView.Visibility = Visibility.Collapsed;
@@ -277,6 +290,7 @@ public sealed partial class MainWindow : Window
     public void NavigateToHome()
     {
         ExitPlayerMode();
+        DismissHomeMenus();
         bool wasAlreadyHome = MainHomeView.Visibility == Visibility.Visible;
         MainMoviesView.Visibility = Visibility.Collapsed;
         MainSettingsView.Visibility = Visibility.Collapsed;
@@ -289,7 +303,7 @@ public sealed partial class MainWindow : Window
         SyncUpdateBannerContext();
 
         HomeViewModel.ActiveCategory = "Home";
-        HomeViewModel.IsSidebarOpen = false;
+        HomeViewModel.ActiveNavigationDestination = "Home";
 
         if (wasAlreadyHome)
         {
@@ -301,9 +315,10 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    public void NavigateToSettings(bool openUpdatesTab = false)
+    public void NavigateToSettings(bool openUpdatesTab = false, int? targetTabIndex = null)
     {
         ExitPlayerMode();
+        DismissHomeMenus();
         MainHomeView.Visibility = Visibility.Collapsed;
         MainMoviesView.Visibility = Visibility.Collapsed;
         MainMovieDetailsView.Visibility = Visibility.Collapsed;
@@ -316,6 +331,10 @@ public sealed partial class MainWindow : Window
         {
             SettingsViewModel.SelectedTabIndex = 2;
         }
+        else if (targetTabIndex.HasValue)
+        {
+            SettingsViewModel.SelectedTabIndex = targetTabIndex.Value;
+        }
         SyncUpdateBannerContext();
         _ = SettingsViewModel.InitializeAsync();
     }
@@ -323,6 +342,7 @@ public sealed partial class MainWindow : Window
     public void NavigateToPlaylists()
     {
         ExitPlayerMode();
+        DismissHomeMenus();
         MainHomeView.Visibility = Visibility.Collapsed;
         MainMoviesView.Visibility = Visibility.Collapsed;
         MainSettingsView.Visibility = Visibility.Collapsed;
@@ -338,6 +358,7 @@ public sealed partial class MainWindow : Window
     public void NavigateToMovieDetails(int? movieId)
     {
         ExitPlayerMode();
+        DismissHomeMenus();
         MainHomeView.Visibility = Visibility.Collapsed;
         MainMoviesView.Visibility = Visibility.Collapsed;
         MainSettingsView.Visibility = Visibility.Collapsed;
@@ -353,6 +374,7 @@ public sealed partial class MainWindow : Window
     public void NavigateToSeriesDetails(int? seriesId)
     {
         ExitPlayerMode();
+        DismissHomeMenus();
         MainHomeView.Visibility = Visibility.Collapsed;
         MainMoviesView.Visibility = Visibility.Collapsed;
         MainSettingsView.Visibility = Visibility.Collapsed;
@@ -368,6 +390,7 @@ public sealed partial class MainWindow : Window
     public void NavigateToPlayer(string filePath, int? movieId = null, int? episodeId = null)
     {
         App.Logger?.LogInformation("NavigateToPlayer start: Collapsing views...");
+        DismissHomeMenus();
         MainHomeView.Visibility = Visibility.Collapsed;
         MainMoviesView.Visibility = Visibility.Collapsed;
         MainSettingsView.Visibility = Visibility.Collapsed;
@@ -410,6 +433,16 @@ public sealed partial class MainWindow : Window
 
     private void OnMainWindowKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
     {
+        if (MainHomeView.Visibility == Visibility.Visible &&
+            !e.Handled &&
+            e.Key == Windows.System.VirtualKey.Escape &&
+            HomeViewModel.IsNavigationMenuOpen)
+        {
+            HomeViewModel.IsNavigationMenuOpen = false;
+            e.Handled = true;
+            return;
+        }
+
         if (MainPlayerView.Visibility == Visibility.Visible && !e.Handled)
         {
             var focused = Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(this.Content.XamlRoot);

@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.3] - 2026-12-02 (River — Floating Liquid Glass Navigation Menu)
+
+### Added
+- **Floating Liquid Glass Navigation Menu (`FloatingNavigationMenu`)**:
+  - Added a translucent dark Liquid Glass dropdown navigation menu anchored directly beneath the top-left `Home` capsule pill (`HomeView.xaml`, `FloatingNavigationMenu.xaml`), with uniform Lucide-style stroke vector icons, active-destination highlight styling, GPU-composited hover/pressed feedback, subtle open/close fade-and-slide transitions, and window-height-bounded scrolling.
+  - Organized navigation into three clean sections (`Main`, `Library`, `Application`) routing directly to `Home`, `Movies`, `TV Shows`, `MLibrary` (`SettingsView` Media Libraries & Storage tab), `Playlists`, and `Settings`.
+- **Split Back-Chevron & Menu Trigger Pill (`HomeViewModel` & `HomeView`)**:
+  - Split the top-left `Home` control into a preserved back-chevron button (`NavigateHomeCommand`) and a dedicated `Home` dropdown toggle (`ToggleNavigationMenuCommand`) with an animated chevron indicator (`0°` / `180°`).
+  - Added transparent non-pass-through outside-click dismissal, `Escape` key dismissal (including `MainWindow` fallback), keyboard arrow/`Home`/`End` navigation across menu items, and focus restoration to the `Home` trigger button when closing.
+
+### Tests
+- Added focused navigation menu test coverage in `HomeNavigationMenuTests.cs` verifying initial state, rapid toggling, destination normalization and routing across all 6 destinations (`Home`, `Movies`, `TV Shows`, `MLibrary`, `Playlists`, `Settings`), back-chevron behavior, and `SettingsViewModel` Media Libraries tab selection (`SelectedTabIndex = 0`) (434/434 automated tests passing).
+
 ## [1.3.2] - 2026-12-02 (River — Updater Verification & Playback Initialization Fixes)
 
 ### Fixed

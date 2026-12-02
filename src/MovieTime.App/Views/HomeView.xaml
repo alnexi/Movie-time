@@ -88,32 +88,83 @@
             </StackPanel>
         </ScrollViewer>
 
-        <!-- 2. Floating Pill Button: Home - Screenshot 1 -->
-        <!-- Placed top-left, opens the sidebar when clicked -->
-        <Button Command="{x:Bind ViewModel.NavigateHomeCommand, Mode=OneWay}"
-                HorizontalAlignment="Left"
+        <!-- 2. Outside-click dismissal layer (lower Z-order than top-left pill & menu; swallows clicks so HeroBanner cannot trigger through) -->
+        <Border x:Name="NavigationMenuDismissLayer"
+                Background="#01000000"
+                Visibility="{x:Bind ViewModel.IsNavigationMenuOpen, Mode=OneWay}"
+                PointerPressed="OnBackdropPointerPressed" />
+
+        <!-- 3. Floating Split Pill: Back Chevron (<) + Home Dropdown Trigger -->
+        <Border HorizontalAlignment="Left"
                 VerticalAlignment="Top"
                 Margin="36,28,0,0"
                 Background="{ThemeResource AppCardBackgroundBrush}"
                 BorderBrush="{ThemeResource AppBorderBrush}"
                 BorderThickness="1"
-                CornerRadius="18"
-                Padding="12,6,16,6">
-            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                <FontIcon Glyph="&#xE76B;" FontSize="11" Foreground="{ThemeResource AppTextSecondaryBrush}" />
-                <FontIcon Glyph="&#xE80F;" FontSize="14" Foreground="{ThemeResource AppTextPrimaryBrush}" />
-                <TextBlock Text="Home" FontSize="13" FontWeight="SemiBold" Foreground="{ThemeResource AppTextPrimaryBrush}" />
+                CornerRadius="18">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="HomeBackChevronButton"
+                        Command="{x:Bind ViewModel.NavigateHomeCommand, Mode=OneWay}"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        CornerRadius="17,0,0,17"
+                        Padding="12,6,10,6"
+                        VerticalAlignment="Stretch"
+                        VerticalContentAlignment="Center"
+                        ToolTipService.ToolTip="Back to Home"
+                        AutomationProperties.Name="Back to Home">
+                    <FontIcon Glyph="&#xE76B;" FontSize="11" Foreground="{ThemeResource AppTextSecondaryBrush}" />
+                </Button>
+
+                <Border Width="1"
+                        Height="14"
+                        Background="{ThemeResource AppBorderSubtleBrush}"
+                        VerticalAlignment="Center"
+                        IsHitTestVisible="False" />
+
+                <Button x:Name="HomeMenuTriggerButton"
+                        Click="OnHomeMenuTriggerClick"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        CornerRadius="0,17,17,0"
+                        Padding="10,6,14,6"
+                        VerticalAlignment="Stretch"
+                        VerticalContentAlignment="Center"
+                        ToolTipService.ToolTip="Navigation menu"
+                        AutomationProperties.Name="Home navigation menu">
+                    <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                        <FontIcon Glyph="&#xE80F;" FontSize="14" Foreground="{ThemeResource AppTextPrimaryBrush}" />
+                        <TextBlock Text="Home"
+                                   FontSize="13"
+                                   FontWeight="SemiBold"
+                                   Foreground="{ThemeResource AppTextPrimaryBrush}"
+                                   VerticalAlignment="Center" />
+                        <Viewbox Width="10" Height="10" VerticalAlignment="Center" Margin="1,1,0,0">
+                            <Canvas Width="24" Height="24" RenderTransformOrigin="0.5,0.5">
+                                <Canvas.RenderTransform>
+                                    <RotateTransform x:Name="HomeChevronRotate" Angle="0" />
+                                </Canvas.RenderTransform>
+                                <Path Data="M6 9L12 15L18 9"
+                                      Stroke="{ThemeResource AppTextSecondaryBrush}"
+                                      StrokeThickness="2.4"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      StrokeLineJoin="Round" />
+                            </Canvas>
+                        </Viewbox>
+                    </StackPanel>
+                </Button>
             </StackPanel>
-        </Button>
+        </Border>
 
-        <!-- 3. Sidebar Backdrop Dimmer (click outside to close sidebar) -->
-        <Border Background="#60000000"
-                Visibility="{x:Bind ViewModel.IsSidebarOpen, Mode=OneWay}"
-                PointerPressed="OnBackdropPointerPressed" />
-
-        <!-- 4. Floating Sidebar Panel - Screenshot 2 -->
-        <controls:SidebarNavigationControl ViewModel="{x:Bind ViewModel, Mode=OneWay}"
-                                           HorizontalAlignment="Left"
-                                           VerticalAlignment="Stretch" />
+        <!-- 4. Floating Liquid Glass Dropdown Navigation Menu -->
+        <controls:FloatingNavigationMenu x:Name="FloatingNavMenu"
+                                         HorizontalAlignment="Left"
+                                         VerticalAlignment="Top"
+                                         Margin="36,68,0,0"
+                                         IsOpen="{x:Bind ViewModel.IsNavigationMenuOpen, Mode=OneWay}"
+                                         ActiveDestination="{x:Bind ViewModel.ActiveNavigationDestination, Mode=OneWay}"
+                                         DestinationSelected="OnNavigationMenuDestinationSelected"
+                                         CloseRequested="OnNavigationMenuCloseRequested" />
     </Grid>
 </UserControl>

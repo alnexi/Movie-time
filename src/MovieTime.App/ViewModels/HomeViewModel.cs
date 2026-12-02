@@ -123,6 +123,31 @@ public sealed class HomeViewModel : ObservableObject, IDisposable
     public ObservableCollection<MediaRowViewModel> Rows { get; } = new();
     public ObservableCollection<SidebarItemViewModel> SidebarItems { get; } = new();
 
+    private bool _isNavigationMenuOpen;
+    private string _activeNavigationDestination = "Home";
+
+    /// <summary>
+    /// Gets or sets whether the floating top-left navigation dropdown menu is open.
+    /// </summary>
+    public bool IsNavigationMenuOpen
+    {
+        get => _isNavigationMenuOpen;
+        set => SetProperty(ref _isNavigationMenuOpen, value);
+    }
+
+    /// <summary>
+    /// Gets or sets the canonical destination highlighted as active inside the floating navigation menu.
+    /// </summary>
+    public string ActiveNavigationDestination
+    {
+        get => _activeNavigationDestination;
+        set => SetProperty(ref _activeNavigationDestination, value);
+    }
+
+    public ICommand ToggleNavigationMenuCommand { get; }
+    public ICommand OpenNavigationMenuCommand { get; }
+    public ICommand CloseNavigationMenuCommand { get; }
+    public ICommand NavigateMenuDestinationCommand { get; }
     public ICommand ToggleSidebarCommand { get; }
     public ICommand OpenSidebarCommand { get; }
     public ICommand CloseSidebarCommand { get; }
@@ -263,6 +288,10 @@ public sealed class HomeViewModel : ObservableObject, IDisposable
         _heroRotationTimer = new System.Timers.Timer(7500) { AutoReset = true };
         _heroRotationTimer.Elapsed += OnHeroRotationTimerElapsed;
 
+        ToggleNavigationMenuCommand = new RelayCommand(() => IsNavigationMenuOpen = !IsNavigationMenuOpen);
+        OpenNavigationMenuCommand = new RelayCommand(() => IsNavigationMenuOpen = true);
+        CloseNavigationMenuCommand = new RelayCommand(() => IsNavigationMenuOpen = false);
+        NavigateMenuDestinationCommand = new RelayCommand<string>(NavigateToDestination);
         ToggleSidebarCommand = new RelayCommand(() => IsSidebarOpen = !IsSidebarOpen);
         OpenSidebarCommand = new RelayCommand(() => IsSidebarOpen = true);
         CloseSidebarCommand = new RelayCommand(() => IsSidebarOpen = false);
@@ -416,14 +445,88 @@ public sealed class HomeViewModel : ObservableObject, IDisposable
     public void OnNavigateHome()
     {
         IsSidebarOpen = false;
+        IsNavigationMenuOpen = false;
         ActiveCategory = "Home";
+        ActiveNavigationDestination = "Home";
         NavigationRequested?.Invoke("Home");
+    }
+
+    /// <summary>
+    /// Navigates to a destination from the floating navigation menu, updates active state, and closes the menu.
+    /// </summary>
+    public void NavigateToDestination(string? destination)
+    {
+        var normalized = NormalizeNavigationDestination(destination);
+        if (string.IsNullOrWhiteSpace(normalized))
+        {
+            return;
+        }
+
+        IsNavigationMenuOpen = false;
+        IsSidebarOpen = false;
+
+        var category = string.Equals(normalized, "MLibrary", StringComparison.OrdinalIgnoreCase)
+            ? "Settings"
+            : normalized;
+
+        ActiveNavigationDestination = normalized;
+        ActiveCategory = category;
+        foreach (var item in SidebarItems)
+        {
+            item.IsSelected = string.Equals(item.Title, category, StringComparison.OrdinalIgnoreCase);
+        }
+
+        NavigationRequested?.Invoke(normalized);
+    }
+
+    /// <summary>
+    /// Normalizes a navigation target string to a canonical destination key.
+    /// </summary>
+    public static string NormalizeNavigationDestination(string? destination)
+    {
+        if (string.IsNullOrWhiteSpace(destination))
+        {
+            return string.Empty;
+        }
+
+        var trimmed = destination.Trim();
+        if (string.Equals(trimmed, "Home", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Home";
+        }
+        if (string.Equals(trimmed, "Movies", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(trimmed, "Library", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Movies";
+        }
+        if (string.Equals(trimmed, "TV Shows", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(trimmed, "TVShows", StringComparison.OrdinalIgnoreCase))
+        {
+            return "TV Shows";
+        }
+        if (string.Equals(trimmed, "MLibrary", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(trimmed, "MediaLibraries", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(trimmed, "Media Libraries", StringComparison.OrdinalIgnoreCase))
+        {
+            return "MLibrary";
+        }
+        if (string.Equals(trimmed, "Playlists", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Playlists";
+        }
+        if (string.Equals(trimmed, "Settings", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Settings";
+        }
+
+        return trimmed;
     }
 
     public void OnSelectCategory(string? category)
     {
         if (string.IsNullOrWhiteSpace(category)) return;
 
+        IsNavigationMenuOpen = false;
         ActiveCategory = category;
         foreach (var item in SidebarItems)
         {
