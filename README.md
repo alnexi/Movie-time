@@ -12,8 +12,8 @@
   <a href="https://github.com/alnexi/Movie-time"><img src="https://img.shields.io/badge/Windows-10%20%7C%2011%20(x64)-0078D7?logo=windows" alt="Windows 10 and 11 x64" /></a>
   <a href="https://dotnet.microsoft.com/"><img src="https://img.shields.io/badge/.NET-10.0%20LTS%20(x64)-512BD4?logo=dotnet" alt=".NET 10" /></a>
   <a href="https://learn.microsoft.com/en-us/windows/apps/winui/winui3/"><img src="https://img.shields.io/badge/WinUI%203-Windows%20App%20SDK%201.7-0078D7" alt="WinUI 3" /></a>
-  <a href="https://github.com/alnexi/Movie-time/releases"><img src="https://img.shields.io/badge/Release-v1.3.1-blue" alt="Release v1.3.1" /></a>
-  <a href="https://github.com/alnexi/Movie-time"><img src="https://img.shields.io/badge/Automated%20Tests-406%20Passed-brightgreen" alt="406 Tests Passed" /></a>
+  <a href="https://github.com/alnexi/Movie-time/releases"><img src="https://img.shields.io/badge/Release-v1.3.2-blue" alt="Release v1.3.2" /></a>
+  <a href="https://github.com/alnexi/Movie-time"><img src="https://img.shields.io/badge/Automated%20Tests-416%20Passed-brightgreen" alt="416 Tests Passed" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT License" /></a>
 </p>
 
@@ -143,7 +143,7 @@ River uses a decoupled architecture:
 1. **`MovieTime.App`**: The user interface layer built on **WinUI 3** and the **Windows App SDK**. Handles presentation models, animations, XAML layouts, and Windows Shell integration.
 2. **`MovieTime.Core`**: Platform-agnostic engine containing domain entities, parsing heuristics, the SQLite WAL database repository, filesystem scanning, and synchronization logic.
 3. **`MovieTime.Installer`**: Standalone .NET 10 WPF single-file setup wizard with embedded offline payload decompression, Windows COM shortcut creation, and registry management.
-4. **`MovieTime.Tests`**: Automated test suite containing 397 unit and integration tests verifying parsers, database migrations, theme math, updater security/lifecycle, installer payloads, and library safety.
+4. **`MovieTime.Tests`**: Automated test suite containing 416 unit and integration tests verifying parsers, database migrations, theme math, updater security/lifecycle, installer payloads, playback initialization, and library safety.
 
 ---
 
@@ -189,7 +189,7 @@ Both `River-Setup-x64.exe` and `River-Setup-x64.exe.sha256` are validated and ou
 
 ## Project Status & Limitations
 
-- **Current Version**: `v1.3.1` (Stable Official Release).
+- **Current Version**: `v1.3.2` (Stable Official Release).
 - **Maintenance**: Actively maintained.
 - **Hardware Platform**: River is built specifically for 64-bit (`x64`) Windows. 32-bit (x86) and ARM64 architectures are not currently supported.
 - **Storage Model**: River is designed exclusively for local and network-attached storage. It intentionally does not provide cloud synchronization or account login.

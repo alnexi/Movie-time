@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.2] - 2026-12-02 (River — Updater Verification & Playback Initialization Fixes)
+
+### Fixed
+- **Updater Security & SHA-256 Verification (`WinVerifyTrust` P/Invoke & Release Policy)**:
+  - Fixed `WindowsAuthenticodeInspector` `WinVerifyTrust` P/Invoke marshaling (`ref Guid pgActionID` without `[MarshalAs(UnmanagedType.LPStruct)]`) and mapped trust-provider errors accurately (`AuthenticodeStatus.NotChecked`) without falsely marking unsigned repository installers as signed or rejecting them solely for lacking a signature.
+  - Enforced mandatory SHA-256 verification against official GitHub release `.sha256` checksum assets using constant-time comparison (`CryptographicOperations.FixedTimeEquals`), API digest cross-checking, expected filename validation, same-release URL scope verification (`IsSameReleaseAssetScope`), downloaded size completeness checks, automatic cleanup of invalid/partial downloads, and clearer error reporting in UI.
+- **First-Video Playback Initialization & Threading (`24aefdc`)**:
+  - Added `VlcPlaybackCoordinator` to move LibVLC prewarming (`Core.Initialize` and plugin bank scan), native session creation, media opening, stop operations, and subtitle rebuilds off the UI thread.
+  - Removed the duplicate Home playback event subscription in `MainWindow` (`MediaPlaybackRequested`), added latest-wins playback session cancellation in `PlayerViewModel` and `VlcPlayerService`, and added structured `[Playback]` timing and LibVLC diagnostics.
+
+### Tests
+- Expanded automated updater security/interop tests in `UpdateSystemTests.cs` (including real Windows `WinVerifyTrust` unsigned/signed inspection, cross-release scope mismatch, asset name checks, API digest conflict, and truncated/incomplete download cleanup) and playback initialization concurrency tests in `PlaybackInitializationTests.cs` (416/416 automated tests passing).
+
 ## [1.3.1] - 2026-12-01 (River — Playback HUD Auto-Hide Timing Improvement)
 
 ### Changed
