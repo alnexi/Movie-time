@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-03 (River — Opt-In Update Channels)
+
+### Added
+- **Opt-In Update Channels (`Settings → Software Updates → Update Channel`)**:
+  - Added selectable update channels in `SettingsView` and `SettingsViewModel` with persistence via `IUpdateSettingsService` (`Stable`, `Pre-release`, and `Developer Beta`), defaulting strictly to **Stable**.
+  - Added channel classification (`UpdateChannelClassifier`) and SemVer prerelease evaluation (`SemanticVersion`, `GitHubReleaseParser`, `UpdateModels`) supporting `vX.Y.Z` (`prerelease: false`) for **Stable**, `vX.Y.Z-rc.N` (`prerelease: true`) + Stable for **Pre-release**, and `vX.Y.Z-beta.N` (`prerelease: true`) + Stable for **Developer Beta**.
+  - Added downgrade protection, thread-safe channel switching / check coordination in `UpdateService`, and channel-scoped cache invalidation across ETag / `304 Not Modified` checks while preserving strict GitHub HTTPS origin and SHA-256 verification (`UpdateSecurityPolicy`).
+
+### Tests
+- Added comprehensive channel classification, SemanticVersion precedence, security policy, downgrade protection, and concurrency regression tests in `UpdateChannelTests.cs`, and updated `AppConstantsTests.cs` for `v1.4.0` (480/480 automated tests passing).
+
 ## [1.3.3] - 2026-12-02 (River — Floating Liquid Glass Navigation Menu)
 
 ### Added
