@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace MovieTime.Core.Updates;
@@ -44,11 +45,79 @@ public enum InstallerLaunchStatus
 }
 
 /// <summary>
+/// Tolerant JSON converter for <see cref="UpdateChannel"/> that accepts string names or integers
+/// and preserves an out-of-range sentinel on unrecognized values so sanitization falls back safely
+/// without discarding unrelated persisted updater settings.
+/// </summary>
+internal sealed class TolerantUpdateChannelJsonConverter : JsonConverter<UpdateChannel>
+{
+    internal const UpdateChannel InvalidSentinel = (UpdateChannel)(-1);
+
+    public override UpdateChannel Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.String)
+        {
+            var raw = reader.GetString()?.Trim();
+            if (string.IsNullOrEmpty(raw))
+            {
+                return InvalidSentinel;
+            }
+
+            if (string.Equals(raw, nameof(UpdateChannel.Stable), StringComparison.OrdinalIgnoreCase))
+            {
+                return UpdateChannel.Stable;
+            }
+            if (string.Equals(raw, nameof(UpdateChannel.PreRelease), StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(raw, "Pre-release", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(raw, "rc", StringComparison.OrdinalIgnoreCase))
+            {
+                return UpdateChannel.PreRelease;
+            }
+            if (string.Equals(raw, nameof(UpdateChannel.DeveloperBeta), StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(raw, "Developer Beta", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(raw, "Beta", StringComparison.OrdinalIgnoreCase))
+            {
+                return UpdateChannel.DeveloperBeta;
+            }
+
+            return InvalidSentinel;
+        }
+
+        if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out int num))
+        {
+            return Enum.IsDefined(typeof(UpdateChannel), num)
+                ? (UpdateChannel)num
+                : InvalidSentinel;
+        }
+
+        reader.Skip();
+        return InvalidSentinel;
+    }
+
+    public override void Write(Utf8JsonWriter writer, UpdateChannel value, JsonSerializerOptions options)
+    {
+        if (Enum.IsDefined(typeof(UpdateChannel), value))
+        {
+            writer.WriteStringValue(value.ToString());
+        }
+        else
+        {
+            writer.WriteStringValue(nameof(UpdateChannel.PreRelease));
+        }
+    }
+}
+
+/// <summary>
 /// Persisted update configuration stored under %LocalAppData%\MovieTime\Config\update_settings.json.
 /// </summary>
 public sealed class UpdateSettings
 {
     public bool AutoCheckEnabled { get; set; } = true;
+    public bool ReceiveTestUpdates { get; set; } = false;
+
+    [JsonConverter(typeof(TolerantUpdateChannelJsonConverter))]
+    public UpdateChannel PreferredTestChannel { get; set; } = UpdateChannel.PreRelease;
+
     public DateTimeOffset? LastCheckedUtc { get; set; }
     public DateTimeOffset? LastSuccessfulCheckUtc { get; set; }
     public string? SkippedVersion { get; set; }
@@ -59,9 +128,15 @@ public sealed class UpdateSettings
     public string? DownloadedInstallerVersion { get; set; }
     public string? DownloadedInstallerSha256 { get; set; }
 
+    [JsonIgnore]
+    public UpdateChannel EffectiveChannel =>
+        UpdateChannelClassifier.GetEffectiveChannel(ReceiveTestUpdates, PreferredTestChannel);
+
     public UpdateSettings Clone() => new()
     {
         AutoCheckEnabled = AutoCheckEnabled,
+        ReceiveTestUpdates = ReceiveTestUpdates,
+        PreferredTestChannel = PreferredTestChannel,
         LastCheckedUtc = LastCheckedUtc,
         LastSuccessfulCheckUtc = LastSuccessfulCheckUtc,
         SkippedVersion = SkippedVersion,
@@ -129,7 +204,7 @@ public sealed class GitHubReleaseDto
 }
 
 /// <summary>
-/// Validated domain representation of an official stable River release discovered on GitHub.
+/// Validated domain representation of an official River release discovered on GitHub.
 /// </summary>
 public sealed class UpdateReleaseInfo
 {
@@ -145,6 +220,7 @@ public sealed class UpdateReleaseInfo
     public string? ChecksumAssetName { get; init; }
     public string? ChecksumDownloadUrl { get; init; }
     public string? ApiDigestSha256 { get; init; }
+    public ReleaseChannelClassification ChannelClassification { get; init; } = ReleaseChannelClassification.Stable;
 }
 
 /// <summary>
@@ -228,6 +304,9 @@ public sealed class UpdateStateSnapshot
     public string CurrentVersion { get; init; } = AppConstants.ApplicationVersion;
     public UpdateStatus Status { get; init; } = UpdateStatus.UpToDate;
     public bool AutoCheckEnabled { get; init; } = true;
+    public bool ReceiveTestUpdates { get; init; }
+    public UpdateChannel PreferredTestChannel { get; init; } = UpdateChannel.PreRelease;
+    public UpdateChannel ActiveChannel { get; init; } = UpdateChannel.Stable;
     public DateTimeOffset? LastCheckedUtc { get; init; }
     public DateTimeOffset? LastSuccessfulCheckUtc { get; init; }
     public string? SkippedVersion { get; init; }

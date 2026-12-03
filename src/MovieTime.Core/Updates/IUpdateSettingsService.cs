@@ -153,6 +153,13 @@ public sealed class UpdateSettingsService : IUpdateSettingsService
             settings.DownloadedInstallerSha256 = null;
         }
 
+        // Invalid or out-of-range test channel values fall back safely to Stable without touching unrelated settings.
+        if (!UpdateChannelClassifier.IsValidTestChannel(settings.PreferredTestChannel))
+        {
+            settings.ReceiveTestUpdates = false;
+            settings.PreferredTestChannel = UpdateChannel.PreRelease;
+        }
+
         return settings;
     }
 

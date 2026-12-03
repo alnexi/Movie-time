@@ -14,7 +14,9 @@ public static class UpdateSecurityPolicy
 {
     public const string RepositoryOwner = "alnexi";
     public const string RepositoryName = "Movie-time";
-    public const string ReleasesApiUrl = $"https://api.github.com/repos/{RepositoryOwner}/{RepositoryName}/releases?per_page=20";
+    // Fetch up to 100 releases in a single request so multi-channel test tags do not starve older
+    // Stable or RC builds while preserving single-response ETag / 304 Not Modified caching.
+    public const string ReleasesApiUrl = $"https://api.github.com/repos/{RepositoryOwner}/{RepositoryName}/releases?per_page=100";
     public const string ExpectedInstallerFileName = "River-Setup-x64.exe";
     public const string ExpectedChecksumFileName = "River-Setup-x64.exe.sha256";
 

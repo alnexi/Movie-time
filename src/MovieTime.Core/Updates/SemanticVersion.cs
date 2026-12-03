@@ -25,11 +25,24 @@ public sealed class SemanticVersion : IComparable<SemanticVersion>, IEquatable<S
         if (minor < 0) throw new ArgumentOutOfRangeException(nameof(minor));
         if (patch < 0) throw new ArgumentOutOfRangeException(nameof(patch));
 
+        string? normalizedPre = string.IsNullOrWhiteSpace(prerelease) ? null : prerelease.Trim();
+        string? normalizedMeta = string.IsNullOrWhiteSpace(buildMetadata) ? null : buildMetadata.Trim();
+
+        if (normalizedPre != null && !IsValidPrereleaseIdentifiers(normalizedPre))
+        {
+            throw new ArgumentException($"Invalid SemVer 2.0.0 prerelease identifier: '{prerelease}'.", nameof(prerelease));
+        }
+
+        if (normalizedMeta != null && !IsValidMetadataIdentifiers(normalizedMeta))
+        {
+            throw new ArgumentException($"Invalid SemVer 2.0.0 build metadata: '{buildMetadata}'.", nameof(buildMetadata));
+        }
+
         Major = major;
         Minor = minor;
         Patch = patch;
-        Prerelease = string.IsNullOrWhiteSpace(prerelease) ? null : prerelease.Trim();
-        BuildMetadata = string.IsNullOrWhiteSpace(buildMetadata) ? null : buildMetadata.Trim();
+        Prerelease = normalizedPre;
+        BuildMetadata = normalizedMeta;
     }
 
     public static bool TryParse(string? input, out SemanticVersion? version)
@@ -245,12 +258,12 @@ public sealed class SemanticVersion : IComparable<SemanticVersion>, IEquatable<S
             string l = leftIds[i];
             string r = rightIds[i];
 
-            bool lNumeric = ulong.TryParse(l, out ulong lVal);
-            bool rNumeric = ulong.TryParse(r, out ulong rVal);
+            bool lNumeric = IsAsciiDigits(l);
+            bool rNumeric = IsAsciiDigits(r);
 
             if (lNumeric && rNumeric)
             {
-                cmp = lVal.CompareTo(rVal);
+                cmp = CompareNumericIdentifiers(l, r);
             }
             else if (lNumeric != rNumeric)
             {
@@ -259,6 +272,7 @@ public sealed class SemanticVersion : IComparable<SemanticVersion>, IEquatable<S
             }
             else
             {
+                // SemVer 2.0.0 §11.4.2: compare non-numeric identifiers lexically in ASCII sort order.
                 cmp = string.CompareOrdinal(l, r);
             }
 
@@ -266,6 +280,38 @@ public sealed class SemanticVersion : IComparable<SemanticVersion>, IEquatable<S
         }
 
         return leftIds.Length.CompareTo(rightIds.Length);
+    }
+
+    private static bool IsAsciiDigits(string value)
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            return false;
+        }
+
+        foreach (char c in value)
+        {
+            if (c < '0' || c > '9')
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static int CompareNumericIdentifiers(string left, string right)
+    {
+        var lSpan = left.AsSpan().TrimStart('0');
+        var rSpan = right.AsSpan().TrimStart('0');
+
+        int lengthCmp = lSpan.Length.CompareTo(rSpan.Length);
+        if (lengthCmp != 0)
+        {
+            return lengthCmp;
+        }
+
+        return lSpan.SequenceCompareTo(rSpan);
     }
 
     public bool Equals(SemanticVersion? other)

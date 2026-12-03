@@ -17,11 +17,11 @@ public static class GitHubReleaseParser
     };
 
     /// <summary>
-    /// Parses a JSON array of GitHub releases and selects the highest valid stable release, if any.
+    /// Parses a JSON array of GitHub releases and selects the highest valid release eligible for <paramref name="channel"/>.
     /// </summary>
-    public static UpdateReleaseInfo? SelectLatestStableRelease(string? json)
+    public static UpdateReleaseInfo? SelectLatestReleaseForChannel(string? json, UpdateChannel channel)
     {
-        var releases = ParseStableReleases(json);
+        var releases = ParseReleasesForChannel(json, channel);
         if (releases.Count == 0)
         {
             return null;
@@ -34,10 +34,16 @@ public static class GitHubReleaseParser
     }
 
     /// <summary>
-    /// Parses all valid, published, non-draft, stable releases from a GitHub Releases JSON array.
+    /// Parses a JSON array of GitHub releases and selects the highest valid stable release, if any.
+    /// </summary>
+    public static UpdateReleaseInfo? SelectLatestStableRelease(string? json) =>
+        SelectLatestReleaseForChannel(json, UpdateChannel.Stable);
+
+    /// <summary>
+    /// Parses all valid, published, non-draft releases eligible for <paramref name="channel"/>.
     /// Never throws on malformed or incomplete payloads.
     /// </summary>
-    public static IReadOnlyList<UpdateReleaseInfo> ParseStableReleases(string? json)
+    public static IReadOnlyList<UpdateReleaseInfo> ParseReleasesForChannel(string? json, UpdateChannel channel)
     {
         if (string.IsNullOrWhiteSpace(json))
         {
@@ -62,7 +68,7 @@ public static class GitHubReleaseParser
         var results = new List<UpdateReleaseInfo>();
         foreach (var dto in dtos)
         {
-            var parsed = TryConvertRelease(dto);
+            var parsed = TryConvertRelease(dto, channel);
             if (parsed != null)
             {
                 results.Add(parsed);
@@ -72,9 +78,16 @@ public static class GitHubReleaseParser
         return results;
     }
 
-    private static UpdateReleaseInfo? TryConvertRelease(GitHubReleaseDto? dto)
+    /// <summary>
+    /// Parses all valid, published, non-draft, stable releases from a GitHub Releases JSON array.
+    /// Never throws on malformed or incomplete payloads.
+    /// </summary>
+    public static IReadOnlyList<UpdateReleaseInfo> ParseStableReleases(string? json) =>
+        ParseReleasesForChannel(json, UpdateChannel.Stable);
+
+    private static UpdateReleaseInfo? TryConvertRelease(GitHubReleaseDto? dto, UpdateChannel channel)
     {
-        if (dto == null || dto.Draft || dto.Prerelease)
+        if (dto == null || dto.Draft)
         {
             return null;
         }
@@ -84,13 +97,29 @@ public static class GitHubReleaseParser
             return null;
         }
 
-        if (!SemanticVersion.TryParse(dto.TagName, out var semVer) || semVer == null)
+        if (!UpdateChannelClassifier.TryParseAndClassify(dto.TagName, out var semVer, out var classification) ||
+            semVer == null)
         {
             return null;
         }
 
-        // Even if GitHub 'prerelease' checkbox wasn't set, ignore SemVer prerelease tags (e.g. v1.3.0-rc1)
-        if (!semVer.IsStable)
+        // Unknown or unsupported prerelease identifiers are never eligible on any channel.
+        if (!UpdateChannelClassifier.IsEligibleForChannel(classification, channel))
+        {
+            return null;
+        }
+
+        // Enforce symmetric GitHub release metadata consistency:
+        // Stable releases must have prerelease=false; Pre-release (-rc.N) and Developer Beta (-beta.N) must have prerelease=true.
+        bool matchesPrereleaseFlag = classification switch
+        {
+            ReleaseChannelClassification.Stable => !dto.Prerelease,
+            ReleaseChannelClassification.PreRelease => dto.Prerelease,
+            ReleaseChannelClassification.DeveloperBeta => dto.Prerelease,
+            _ => false
+        };
+
+        if (!matchesPrereleaseFlag)
         {
             return null;
         }
@@ -144,7 +173,8 @@ public static class GitHubReleaseParser
             InstallerSizeBytes = Math.Max(0, installerAsset.Size),
             ChecksumAssetName = checksumAsset?.Name,
             ChecksumDownloadUrl = checksumUrl,
-            ApiDigestSha256 = apiDigest
+            ApiDigestSha256 = apiDigest,
+            ChannelClassification = classification
         };
     }
 }

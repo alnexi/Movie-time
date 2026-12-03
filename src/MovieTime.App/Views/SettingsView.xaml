@@ -599,7 +599,7 @@
                                    FontSize="30"
                                    FontWeight="Bold"
                                    Foreground="{ThemeResource AppTextPrimaryBrush}" />
-                        <TextBlock Text="River checks official stable GitHub releases, verifies installer SHA-256 integrity, and upgrades in place while preserving your entire local library."
+                        <TextBlock Text="River checks official GitHub releases for your selected update channel, verifies installer SHA-256 integrity, and upgrades in place while preserving your entire local library."
                                    FontSize="13"
                                    Foreground="{ThemeResource AppTextSecondaryBrush}"
                                    TextWrapping="Wrap"
@@ -712,6 +712,107 @@
                                     </Button>
                                 </Grid>
                             </Border>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Update Channel Selection -->
+                    <Border Background="{ThemeResource AppCardBackgroundBrush}"
+                            BorderBrush="{ThemeResource AppBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="20"
+                            Padding="24">
+                        <StackPanel Spacing="16">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                    <TextBlock Text="Update Channel"
+                                               FontSize="16"
+                                               FontWeight="SemiBold"
+                                               Foreground="{ThemeResource AppTextPrimaryBrush}" />
+                                    <Border Background="{ThemeResource AppGlassFillBrush}"
+                                            BorderBrush="{ThemeResource AppBorderBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="10"
+                                            Padding="10,3"
+                                            VerticalAlignment="Center">
+                                        <TextBlock Text="{x:Bind ViewModel.ActiveChannelDisplayName, Mode=OneWay}"
+                                                   FontSize="11"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{ThemeResource AppTextPrimaryBrush}" />
+                                    </Border>
+                                </StackPanel>
+                            </Grid>
+
+                            <Grid ColumnDefinitions="*,Auto">
+                                <StackPanel Grid.Column="0" Spacing="4" Margin="0,0,16,0">
+                                    <TextBlock Text="Receive test updates"
+                                               FontSize="14"
+                                               FontWeight="SemiBold"
+                                               Foreground="{ThemeResource AppTextPrimaryBrush}" />
+                                    <TextBlock Text="Get early access to upcoming River releases. Test updates may contain bugs or unfinished features."
+                                               FontSize="12"
+                                               Foreground="{ThemeResource AppTextSecondaryBrush}"
+                                               TextWrapping="Wrap" />
+                                </StackPanel>
+
+                                <ToggleSwitch Grid.Column="1"
+                                              IsOn="{x:Bind ViewModel.ReceiveTestUpdates, Mode=TwoWay}"
+                                              OnContent="On"
+                                              OffContent="Off"
+                                              Foreground="{ThemeResource AppTextPrimaryBrush}"
+                                              VerticalAlignment="Center"
+                                              AutomationProperties.Name="Receive test updates" />
+                            </Grid>
+
+                            <StackPanel Spacing="10"
+                                        Visibility="{x:Bind BoolToVisibility(ViewModel.ReceiveTestUpdates), Mode=OneWay}">
+                                <Border Background="{ThemeResource AppGlassFillBrush}"
+                                        BorderBrush="{ThemeResource AppBorderBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="14"
+                                        Padding="16,12">
+                                    <RadioButton GroupName="UpdateTestChannelGroup"
+                                                 IsChecked="{x:Bind ViewModel.IsPreReleaseChannelSelected, Mode=TwoWay}"
+                                                 HorizontalAlignment="Stretch"
+                                                 HorizontalContentAlignment="Left"
+                                                 Foreground="{ThemeResource AppTextPrimaryBrush}"
+                                                 AutomationProperties.Name="Pre-release">
+                                        <StackPanel Spacing="2" Margin="4,0,0,0">
+                                            <TextBlock Text="Pre-release"
+                                                       FontSize="13"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{ThemeResource AppTextPrimaryBrush}" />
+                                            <TextBlock Text="More thoroughly tested builds, closer to stable releases."
+                                                       FontSize="12"
+                                                       Foreground="{ThemeResource AppTextSecondaryBrush}"
+                                                       TextWrapping="Wrap" />
+                                        </StackPanel>
+                                    </RadioButton>
+                                </Border>
+
+                                <Border Background="{ThemeResource AppGlassFillBrush}"
+                                        BorderBrush="{ThemeResource AppBorderBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="14"
+                                        Padding="16,12">
+                                    <RadioButton GroupName="UpdateTestChannelGroup"
+                                                 IsChecked="{x:Bind ViewModel.IsDeveloperBetaChannelSelected, Mode=TwoWay}"
+                                                 HorizontalAlignment="Stretch"
+                                                 HorizontalContentAlignment="Left"
+                                                 Foreground="{ThemeResource AppTextPrimaryBrush}"
+                                                 AutomationProperties.Name="Developer Beta">
+                                        <StackPanel Spacing="2" Margin="4,0,0,0">
+                                            <TextBlock Text="Developer Beta"
+                                                       FontSize="13"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{ThemeResource AppTextPrimaryBrush}" />
+                                            <TextBlock Text="Experimental builds with earlier access to new features."
+                                                       FontSize="12"
+                                                       Foreground="{ThemeResource AppTextSecondaryBrush}"
+                                                       TextWrapping="Wrap" />
+                                        </StackPanel>
+                                    </RadioButton>
+                                </Border>
+                            </StackPanel>
                         </StackPanel>
                     </Border>
 

@@ -32,13 +32,20 @@ public sealed class UpdateService : IUpdateService
 
     private readonly SemaphoreSlim _checkGate = new(1, 1);
     private readonly SemaphoreSlim _downloadGate = new(1, 1);
+    private readonly SemaphoreSlim _channelGate = new(1, 1);
     private readonly object _stateLock = new();
 
     private CancellationTokenSource? _schedulerCts;
     private Task? _schedulerTask;
     private CancellationTokenSource? _downloadCts;
+    private TaskCompletionSource? _downloadCompletedTcs;
 
     private UpdateStateSnapshot _state;
+    private bool _receiveTestUpdates;
+    private UpdateChannel _preferredTestChannel = UpdateChannel.PreRelease;
+    private UpdateChannel _activeChannel = UpdateChannel.Stable;
+    private long _channelEpoch;
+    private bool _isInstallInProgress;
     private bool _notificationDismissedThisSession;
     private bool _disposed;
 
@@ -85,12 +92,18 @@ public sealed class UpdateService : IUpdateService
         _downloadService.CleanupPartialDownloads();
 
         var persisted = _settingsService.GetSettings();
+        _receiveTestUpdates = persisted.ReceiveTestUpdates;
+        _preferredTestChannel = persisted.PreferredTestChannel;
+        _activeChannel = persisted.EffectiveChannel;
         CleanupObsoleteCachedInstallers(persisted);
 
         _state = new UpdateStateSnapshot
         {
             CurrentVersion = _appEnvironment.ApplicationVersion,
             AutoCheckEnabled = persisted.AutoCheckEnabled,
+            ReceiveTestUpdates = _receiveTestUpdates,
+            PreferredTestChannel = _preferredTestChannel,
+            ActiveChannel = _activeChannel,
             LastCheckedUtc = persisted.LastCheckedUtc,
             LastSuccessfulCheckUtc = persisted.LastSuccessfulCheckUtc,
             SkippedVersion = persisted.SkippedVersion,
@@ -176,10 +189,26 @@ public sealed class UpdateService : IUpdateService
         // Within 24h window: evaluate cached release data locally without redundant network traffic
         if (!string.IsNullOrWhiteSpace(settings.CachedReleasesJson))
         {
-            var cachedLatest = GitHubReleaseParser.SelectLatestStableRelease(settings.CachedReleasesJson);
+            long evalEpoch;
+            UpdateChannel evalChannel;
+            lock (_stateLock)
+            {
+                if (_channelEpoch == 0 && settings.EffectiveChannel != _activeChannel)
+                {
+                    _receiveTestUpdates = settings.ReceiveTestUpdates;
+                    _preferredTestChannel = settings.PreferredTestChannel;
+                    _activeChannel = settings.EffectiveChannel;
+                }
+                evalEpoch = _channelEpoch;
+                evalChannel = _activeChannel;
+            }
+
+            var cachedLatest = GitHubReleaseParser.SelectLatestReleaseForChannel(
+                settings.CachedReleasesJson,
+                evalChannel);
             if (cachedLatest != null)
             {
-                ApplyReleaseEvaluation(cachedLatest, settings, isManual: false);
+                TryCommitReleaseEvaluation(cachedLatest, settings, isManual: false, evalEpoch);
             }
         }
     }
@@ -218,7 +247,24 @@ public sealed class UpdateService : IUpdateService
 
         try
         {
+            long epochBeforeRead;
+            lock (_stateLock)
+            {
+                epochBeforeRead = _channelEpoch;
+            }
+
             var settings = _settingsService.GetSettings();
+            lock (_stateLock)
+            {
+                // Synchronize only if an external caller modified persisted settings directly without SetUpdateChannelAsync.
+                if (_channelEpoch == epochBeforeRead && settings.EffectiveChannel != _activeChannel)
+                {
+                    _receiveTestUpdates = settings.ReceiveTestUpdates;
+                    _preferredTestChannel = settings.PreferredTestChannel;
+                    _activeChannel = settings.EffectiveChannel;
+                }
+            }
+
             var previousRelease = CurrentState.AvailableRelease;
             var previousStatus = CurrentState.Status;
 
@@ -248,12 +294,12 @@ public sealed class UpdateService : IUpdateService
                 LastCheckedUtc = s.LastCheckedUtc,
                 LastSuccessfulCheckUtc = s.LastSuccessfulCheckUtc,
                 SkippedVersion = settings.SkippedVersion,
-                AvailableRelease = s.AvailableRelease,
-                IsSkippedAvailableVersion = s.IsSkippedAvailableVersion,
-                IsNotificationVisible = s.IsNotificationVisible,
-                IsDownloadedAndVerified = s.IsDownloadedAndVerified,
-                DownloadedInstallerPath = s.DownloadedInstallerPath,
-                VerificationResult = s.VerificationResult,
+                AvailableRelease = FilterCompatibleRelease(s.AvailableRelease, _activeChannel),
+                IsSkippedAvailableVersion = FilterCompatibleRelease(s.AvailableRelease, _activeChannel) != null && s.IsSkippedAvailableVersion,
+                IsNotificationVisible = FilterCompatibleRelease(s.AvailableRelease, _activeChannel) != null && s.IsNotificationVisible,
+                IsDownloadedAndVerified = FilterCompatibleRelease(s.AvailableRelease, _activeChannel) != null && s.IsDownloadedAndVerified,
+                DownloadedInstallerPath = FilterCompatibleRelease(s.AvailableRelease, _activeChannel) != null ? s.DownloadedInstallerPath : null,
+                VerificationResult = FilterCompatibleRelease(s.AvailableRelease, _activeChannel) != null ? s.VerificationResult : null,
                 DownloadProgress = s.DownloadProgress,
                 StatusMessage = "Checking for updates...",
                 ErrorMessage = null
@@ -269,29 +315,34 @@ public sealed class UpdateService : IUpdateService
             if (!fetchResult.IsSuccess)
             {
                 await _settingsService.UpdateAsync(u => u.LastCheckedUtc = now, cancellationToken).ConfigureAwait(false);
+                var latestSettings = _settingsService.GetSettings();
 
                 var status = fetchResult.IsOffline ? UpdateStatus.Offline : UpdateStatus.Failed;
                 var msg = fetchResult.IsOffline
                     ? "Offline — unable to reach GitHub. River will retry automatically later."
                     : fetchResult.ErrorMessage ?? "Unable to check for updates right now.";
 
-                UpdateSnapshot(s => new UpdateStateSnapshot
+                UpdateSnapshot(s =>
                 {
-                    CurrentVersion = _appEnvironment.ApplicationVersion,
-                    Status = status,
-                    AutoCheckEnabled = settings.AutoCheckEnabled,
-                    LastCheckedUtc = now,
-                    LastSuccessfulCheckUtc = settings.LastSuccessfulCheckUtc,
-                    SkippedVersion = settings.SkippedVersion,
-                    AvailableRelease = s.AvailableRelease,
-                    IsSkippedAvailableVersion = s.IsSkippedAvailableVersion,
-                    IsNotificationVisible = false,
-                    IsDownloadedAndVerified = s.IsDownloadedAndVerified,
-                    DownloadedInstallerPath = s.DownloadedInstallerPath,
-                    VerificationResult = s.VerificationResult,
-                    DownloadProgress = null,
-                    StatusMessage = msg,
-                    ErrorMessage = msg
+                    var compatibleRelease = FilterCompatibleRelease(s.AvailableRelease, _activeChannel);
+                    return new UpdateStateSnapshot
+                    {
+                        CurrentVersion = _appEnvironment.ApplicationVersion,
+                        Status = status,
+                        AutoCheckEnabled = latestSettings.AutoCheckEnabled,
+                        LastCheckedUtc = now,
+                        LastSuccessfulCheckUtc = latestSettings.LastSuccessfulCheckUtc,
+                        SkippedVersion = latestSettings.SkippedVersion,
+                        AvailableRelease = compatibleRelease,
+                        IsSkippedAvailableVersion = compatibleRelease != null && s.IsSkippedAvailableVersion,
+                        IsNotificationVisible = false,
+                        IsDownloadedAndVerified = compatibleRelease != null && s.IsDownloadedAndVerified,
+                        DownloadedInstallerPath = compatibleRelease != null ? s.DownloadedInstallerPath : null,
+                        VerificationResult = compatibleRelease != null ? s.VerificationResult : null,
+                        DownloadProgress = null,
+                        StatusMessage = msg,
+                        ErrorMessage = msg
+                    };
                 });
 
                 return new UpdateCheckResult
@@ -324,50 +375,105 @@ public sealed class UpdateService : IUpdateService
                 }
             }, cancellationToken).ConfigureAwait(false);
 
-            var refreshedSettings = _settingsService.GetSettings();
-
-            if (string.IsNullOrWhiteSpace(jsonToEvaluate))
+            // Re-evaluate atomically against _channelEpoch so a concurrent SetUpdateChannelAsync cannot be overwritten.
+            while (true)
             {
-                SetUpToDateState(refreshedSettings, "You are running the latest version of River.");
-                return new UpdateCheckResult { IsSuccess = true, IsNotModified = fetchResult.IsNotModified };
+                long evalEpoch;
+                UpdateChannel evalChannel;
+                lock (_stateLock)
+                {
+                    evalEpoch = _channelEpoch;
+                    evalChannel = _activeChannel;
+                }
+
+                var refreshedSettings = _settingsService.GetSettings();
+                lock (_stateLock)
+                {
+                    if (_channelEpoch == evalEpoch && refreshedSettings.EffectiveChannel != _activeChannel)
+                    {
+                        _receiveTestUpdates = refreshedSettings.ReceiveTestUpdates;
+                        _preferredTestChannel = refreshedSettings.PreferredTestChannel;
+                        _activeChannel = refreshedSettings.EffectiveChannel;
+                    }
+                    evalChannel = _activeChannel;
+                }
+
+                var preCommitState = CurrentState;
+                if (preCommitState.Status == UpdateStatus.Downloading ||
+                    preCommitState.Status == UpdateStatus.Verifying ||
+                    preCommitState.Status == UpdateStatus.InstallationInitiated)
+                {
+                    return new UpdateCheckResult
+                    {
+                        IsSuccess = true,
+                        IsNotModified = fetchResult.IsNotModified,
+                        IsUpdateAvailable = preCommitState.AvailableRelease != null,
+                        Release = preCommitState.AvailableRelease
+                    };
+                }
+
+                if (string.IsNullOrWhiteSpace(jsonToEvaluate))
+                {
+                    if (TryCommitUpToDate(refreshedSettings, "You are running the latest version of River.", evalEpoch))
+                    {
+                        return new UpdateCheckResult { IsSuccess = true, IsNotModified = fetchResult.IsNotModified };
+                    }
+                    continue;
+                }
+
+                var latestEligible = GitHubReleaseParser.SelectLatestReleaseForChannel(jsonToEvaluate, evalChannel);
+                if (latestEligible == null)
+                {
+                    var channelLabel = evalChannel == UpdateChannel.Stable
+                        ? "stable"
+                        : UpdateChannelClassifier.GetDisplayName(evalChannel);
+                    _logger.LogInformation("No published {Channel} River release with valid installer asset was found.", channelLabel);
+
+                    if (TryCommitUpToDate(refreshedSettings, $"You are running the latest {channelLabel} version of River.", evalEpoch))
+                    {
+                        return new UpdateCheckResult { IsSuccess = true, IsNotModified = fetchResult.IsNotModified };
+                    }
+                    continue;
+                }
+
+                var evaluation = TryCommitReleaseEvaluation(latestEligible, refreshedSettings, isManual, evalEpoch);
+                if (!evaluation.Committed)
+                {
+                    continue;
+                }
+
+                return new UpdateCheckResult
+                {
+                    IsSuccess = true,
+                    IsNotModified = fetchResult.IsNotModified,
+                    IsUpdateAvailable = evaluation.IsUpdateAvailable,
+                    IsSkippedVersion = evaluation.IsSkipped,
+                    Release = evaluation.IsUpdateAvailable ? latestEligible : null
+                };
             }
-
-            var latestStable = GitHubReleaseParser.SelectLatestStableRelease(jsonToEvaluate);
-            if (latestStable == null)
-            {
-                _logger.LogInformation("No published stable River release with valid installer asset was found.");
-                SetUpToDateState(refreshedSettings, "You are running the latest stable version of River.");
-                return new UpdateCheckResult { IsSuccess = true, IsNotModified = fetchResult.IsNotModified };
-            }
-
-            var evaluation = ApplyReleaseEvaluation(latestStable, refreshedSettings, isManual);
-            return new UpdateCheckResult
-            {
-                IsSuccess = true,
-                IsNotModified = fetchResult.IsNotModified,
-                IsUpdateAvailable = evaluation.IsUpdateAvailable,
-                IsSkippedVersion = evaluation.IsSkipped,
-                Release = evaluation.IsUpdateAvailable ? latestStable : null
-            };
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             var settings = _settingsService.GetSettings();
-            UpdateSnapshot(s => new UpdateStateSnapshot
+            UpdateSnapshot(s =>
             {
-                CurrentVersion = _appEnvironment.ApplicationVersion,
-                Status = s.AvailableRelease != null ? UpdateStatus.UpdateAvailable : UpdateStatus.UpToDate,
-                AutoCheckEnabled = settings.AutoCheckEnabled,
-                LastCheckedUtc = settings.LastCheckedUtc,
-                LastSuccessfulCheckUtc = settings.LastSuccessfulCheckUtc,
-                SkippedVersion = settings.SkippedVersion,
-                AvailableRelease = s.AvailableRelease,
-                IsSkippedAvailableVersion = s.IsSkippedAvailableVersion,
-                IsNotificationVisible = s.IsNotificationVisible,
-                IsDownloadedAndVerified = s.IsDownloadedAndVerified,
-                DownloadedInstallerPath = s.DownloadedInstallerPath,
-                VerificationResult = s.VerificationResult,
-                StatusMessage = "Update check cancelled."
+                var compatibleRelease = FilterCompatibleRelease(s.AvailableRelease, _activeChannel);
+                return new UpdateStateSnapshot
+                {
+                    CurrentVersion = _appEnvironment.ApplicationVersion,
+                    Status = compatibleRelease != null ? UpdateStatus.UpdateAvailable : UpdateStatus.UpToDate,
+                    AutoCheckEnabled = settings.AutoCheckEnabled,
+                    LastCheckedUtc = settings.LastCheckedUtc,
+                    LastSuccessfulCheckUtc = settings.LastSuccessfulCheckUtc,
+                    SkippedVersion = settings.SkippedVersion,
+                    AvailableRelease = compatibleRelease,
+                    IsSkippedAvailableVersion = compatibleRelease != null && s.IsSkippedAvailableVersion,
+                    IsNotificationVisible = compatibleRelease != null && s.IsNotificationVisible,
+                    IsDownloadedAndVerified = compatibleRelease != null && s.IsDownloadedAndVerified,
+                    DownloadedInstallerPath = compatibleRelease != null ? s.DownloadedInstallerPath : null,
+                    VerificationResult = compatibleRelease != null ? s.VerificationResult : null,
+                    StatusMessage = "Update check cancelled."
+                };
             });
             throw;
         }
@@ -375,17 +481,25 @@ public sealed class UpdateService : IUpdateService
         {
             _logger.LogError(ex, "Unexpected failure while checking for updates.");
             var settings = _settingsService.GetSettings();
-            UpdateSnapshot(s => new UpdateStateSnapshot
+            UpdateSnapshot(s =>
             {
-                CurrentVersion = _appEnvironment.ApplicationVersion,
-                Status = UpdateStatus.Failed,
-                AutoCheckEnabled = settings.AutoCheckEnabled,
-                LastCheckedUtc = settings.LastCheckedUtc,
-                LastSuccessfulCheckUtc = settings.LastSuccessfulCheckUtc,
-                SkippedVersion = settings.SkippedVersion,
-                AvailableRelease = s.AvailableRelease,
-                StatusMessage = "Unable to check for updates right now.",
-                ErrorMessage = "Unable to check for updates right now."
+                var compatibleRelease = FilterCompatibleRelease(s.AvailableRelease, _activeChannel);
+                return new UpdateStateSnapshot
+                {
+                    CurrentVersion = _appEnvironment.ApplicationVersion,
+                    Status = UpdateStatus.Failed,
+                    AutoCheckEnabled = settings.AutoCheckEnabled,
+                    LastCheckedUtc = settings.LastCheckedUtc,
+                    LastSuccessfulCheckUtc = settings.LastSuccessfulCheckUtc,
+                    SkippedVersion = settings.SkippedVersion,
+                    AvailableRelease = compatibleRelease,
+                    IsSkippedAvailableVersion = compatibleRelease != null && s.IsSkippedAvailableVersion,
+                    IsDownloadedAndVerified = compatibleRelease != null && s.IsDownloadedAndVerified,
+                    DownloadedInstallerPath = compatibleRelease != null ? s.DownloadedInstallerPath : null,
+                    VerificationResult = compatibleRelease != null ? s.VerificationResult : null,
+                    StatusMessage = "Unable to check for updates right now.",
+                    ErrorMessage = "Unable to check for updates right now."
+                };
             });
             return new UpdateCheckResult
             {
@@ -399,27 +513,43 @@ public sealed class UpdateService : IUpdateService
         }
     }
 
-    private (bool IsUpdateAvailable, bool IsSkipped) ApplyReleaseEvaluation(
+    private static UpdateReleaseInfo? FilterCompatibleRelease(UpdateReleaseInfo? release, UpdateChannel activeChannel)
+    {
+        if (release == null)
+        {
+            return null;
+        }
+
+        return UpdateChannelClassifier.IsEligibleForChannel(release.ChannelClassification, activeChannel)
+            ? release
+            : null;
+    }
+
+    private (bool Committed, bool IsUpdateAvailable, bool IsSkipped) TryCommitReleaseEvaluation(
         UpdateReleaseInfo candidate,
         UpdateSettings settings,
-        bool isManual)
+        bool isManual,
+        long expectedEpoch)
     {
         if (!SemanticVersion.TryParse(_appEnvironment.ApplicationVersion, out var installedVer) || installedVer == null)
         {
             _logger.LogWarning("Installed version '{Version}' could not be parsed; falling back safely to UpToDate.",
                 _appEnvironment.ApplicationVersion);
-            SetUpToDateState(settings, "You are running the latest version of River.");
-            return (false, false);
+            bool committedFallback = TryCommitUpToDate(settings, "You are running the latest version of River.", expectedEpoch);
+            return (committedFallback, false, false);
         }
 
         if (candidate.Version <= installedVer)
         {
             _logger.LogDebug(
-                "Installed version {Installed} is already up to date with latest stable release {Latest}.",
-                installedVer, candidate.Version);
+                "Installed version {Installed} is already up to date with latest {Channel} release {Latest}.",
+                installedVer, settings.EffectiveChannel, candidate.Version);
+            if (!TryCommitUpToDate(settings, $"You're up to date (River v{installedVer.NormalizedVersion}).", expectedEpoch))
+            {
+                return (false, false, false);
+            }
             CleanupObsoleteCachedInstallers(settings);
-            SetUpToDateState(settings, $"You're up to date (River v{installedVer.NormalizedVersion}).");
-            return (false, false);
+            return (true, false, false);
         }
 
         bool isSkipped = !string.IsNullOrWhiteSpace(settings.SkippedVersion) &&
@@ -445,50 +575,90 @@ public sealed class UpdateService : IUpdateService
                 ? $"River v{candidate.Version.NormalizedVersion} is available (currently skipped)."
                 : $"River v{candidate.Version.NormalizedVersion} is available.";
 
-        UpdateSnapshot(_ => new UpdateStateSnapshot
+        UpdateStateSnapshot? published = null;
+        lock (_stateLock)
         {
-            CurrentVersion = _appEnvironment.ApplicationVersion,
-            Status = status,
-            AutoCheckEnabled = settings.AutoCheckEnabled,
-            LastCheckedUtc = settings.LastCheckedUtc,
-            LastSuccessfulCheckUtc = settings.LastSuccessfulCheckUtc,
-            SkippedVersion = settings.SkippedVersion,
-            AvailableRelease = candidate,
-            IsSkippedAvailableVersion = isSkipped,
-            IsNotificationVisible = showNotification,
-            IsDownloadedAndVerified = hasCachedDownload,
-            DownloadedInstallerPath = downloadedPath,
-            StatusMessage = message,
-            ErrorMessage = null
-        });
+            if (_channelEpoch != expectedEpoch ||
+                _isInstallInProgress ||
+                _state.Status is UpdateStatus.Downloading or UpdateStatus.Verifying or UpdateStatus.InstallationInitiated)
+            {
+                return (false, false, false);
+            }
+
+            if (!UpdateChannelClassifier.IsEligibleForChannel(candidate.ChannelClassification, _activeChannel))
+            {
+                return (false, false, false);
+            }
+
+            var preservedVerification = hasCachedDownload &&
+                                        _state.AvailableRelease?.Version == candidate.Version
+                ? _state.VerificationResult
+                : null;
+
+            published = ApplyInMemoryChannelState(new UpdateStateSnapshot
+            {
+                CurrentVersion = _appEnvironment.ApplicationVersion,
+                Status = status,
+                AutoCheckEnabled = settings.AutoCheckEnabled,
+                LastCheckedUtc = settings.LastCheckedUtc,
+                LastSuccessfulCheckUtc = settings.LastSuccessfulCheckUtc,
+                SkippedVersion = settings.SkippedVersion,
+                AvailableRelease = candidate,
+                IsSkippedAvailableVersion = isSkipped,
+                IsNotificationVisible = showNotification,
+                IsDownloadedAndVerified = hasCachedDownload,
+                DownloadedInstallerPath = downloadedPath,
+                VerificationResult = preservedVerification,
+                StatusMessage = message,
+                ErrorMessage = null
+            });
+            _state = published;
+        }
+
+        StateChanged?.Invoke(published);
 
         _logger.LogInformation(
-            "Detected newer stable River release {NewVersion} (installed: {InstalledVersion}, skipped: {Skipped}, cached: {Cached}).",
-            candidate.Version.NormalizedVersion, installedVer.NormalizedVersion, isSkipped, hasCachedDownload);
+            "Detected newer {Channel} River release {NewVersion} (installed: {InstalledVersion}, skipped: {Skipped}, cached: {Cached}).",
+            candidate.ChannelClassification, candidate.Version.NormalizedVersion, installedVer.NormalizedVersion, isSkipped, hasCachedDownload);
 
-        return (true, isSkipped);
+        return (true, true, isSkipped);
     }
 
-    private void SetUpToDateState(UpdateSettings settings, string message)
+    private bool TryCommitUpToDate(UpdateSettings settings, string message, long expectedEpoch)
     {
-        UpdateSnapshot(_ => new UpdateStateSnapshot
+        UpdateStateSnapshot published;
+        lock (_stateLock)
         {
-            CurrentVersion = _appEnvironment.ApplicationVersion,
-            Status = UpdateStatus.UpToDate,
-            AutoCheckEnabled = settings.AutoCheckEnabled,
-            LastCheckedUtc = settings.LastCheckedUtc,
-            LastSuccessfulCheckUtc = settings.LastSuccessfulCheckUtc,
-            SkippedVersion = settings.SkippedVersion,
-            AvailableRelease = null,
-            IsSkippedAvailableVersion = false,
-            IsNotificationVisible = false,
-            IsDownloadedAndVerified = false,
-            DownloadedInstallerPath = null,
-            VerificationResult = null,
-            DownloadProgress = null,
-            StatusMessage = message,
-            ErrorMessage = null
-        });
+            if (_channelEpoch != expectedEpoch ||
+                _isInstallInProgress ||
+                _state.Status is UpdateStatus.Downloading or UpdateStatus.Verifying or UpdateStatus.InstallationInitiated)
+            {
+                return false;
+            }
+
+            published = ApplyInMemoryChannelState(new UpdateStateSnapshot
+            {
+                CurrentVersion = _appEnvironment.ApplicationVersion,
+                Status = UpdateStatus.UpToDate,
+                AutoCheckEnabled = settings.AutoCheckEnabled,
+                LastCheckedUtc = settings.LastCheckedUtc,
+                LastSuccessfulCheckUtc = settings.LastSuccessfulCheckUtc,
+                SkippedVersion = settings.SkippedVersion,
+                AvailableRelease = null,
+                IsSkippedAvailableVersion = false,
+                IsNotificationVisible = false,
+                IsDownloadedAndVerified = false,
+                DownloadedInstallerPath = null,
+                VerificationResult = null,
+                DownloadProgress = null,
+                StatusMessage = message,
+                ErrorMessage = null
+            });
+            _state = published;
+        }
+
+        StateChanged?.Invoke(published);
+        return true;
     }
 
     public async Task SetAutoCheckEnabledAsync(bool enabled)
@@ -516,6 +686,189 @@ public sealed class UpdateService : IUpdateService
         });
 
         _logger.LogInformation("Automatic update checking set to {Enabled}.", enabled);
+    }
+
+    public async Task SetUpdateChannelAsync(bool receiveTestUpdates, UpdateChannel? preferredTestChannel = null)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        await _channelGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            await _settingsService.UpdateAsync(u =>
+            {
+                u.ReceiveTestUpdates = receiveTestUpdates;
+                if (preferredTestChannel.HasValue && UpdateChannelClassifier.IsValidTestChannel(preferredTestChannel.Value))
+                {
+                    u.PreferredTestChannel = preferredTestChannel.Value;
+                }
+                else
+                {
+                    u.PreferredTestChannel = UpdateChannelClassifier.SanitizePreferredTestChannel(u.PreferredTestChannel);
+                }
+            }).ConfigureAwait(false);
+
+            var settings = _settingsService.GetSettings();
+            var newChannel = settings.EffectiveChannel;
+
+            CancellationTokenSource? downloadToCancel = null;
+            Task? downloadCompletionToAwait = null;
+            UpdateStateSnapshot previousSnapshot;
+            UpdateStateSnapshot? immediateSnapshot = null;
+            long evalEpoch;
+
+            lock (_stateLock)
+            {
+                _receiveTestUpdates = settings.ReceiveTestUpdates;
+                _preferredTestChannel = settings.PreferredTestChannel;
+                _activeChannel = newChannel;
+                unchecked { _channelEpoch++; }
+                evalEpoch = _channelEpoch;
+
+                previousSnapshot = _state;
+                bool hasIncompatibleCandidate = previousSnapshot.AvailableRelease != null &&
+                    !UpdateChannelClassifier.IsEligibleForChannel(
+                        previousSnapshot.AvailableRelease.ChannelClassification,
+                        newChannel);
+
+                if (_isInstallInProgress || previousSnapshot.Status == UpdateStatus.InstallationInitiated)
+                {
+                    // Never interrupt an active install verification, UAC elevation prompt, or launched installer.
+                    _state = ApplyInMemoryChannelState(previousSnapshot);
+                    immediateSnapshot = _state;
+                }
+                else if (previousSnapshot.Status == UpdateStatus.Checking)
+                {
+                    // Preserve Checking status; CheckForUpdatesAsync observes incremented _channelEpoch cleanly.
+                    var compatibleRelease = hasIncompatibleCandidate ? null : previousSnapshot.AvailableRelease;
+                    _state = ApplyInMemoryChannelState(new UpdateStateSnapshot
+                    {
+                        CurrentVersion = previousSnapshot.CurrentVersion,
+                        Status = UpdateStatus.Checking,
+                        AutoCheckEnabled = settings.AutoCheckEnabled,
+                        LastCheckedUtc = settings.LastCheckedUtc,
+                        LastSuccessfulCheckUtc = settings.LastSuccessfulCheckUtc,
+                        SkippedVersion = settings.SkippedVersion,
+                        AvailableRelease = compatibleRelease,
+                        IsSkippedAvailableVersion = compatibleRelease != null && previousSnapshot.IsSkippedAvailableVersion,
+                        IsNotificationVisible = compatibleRelease != null && previousSnapshot.IsNotificationVisible,
+                        IsDownloadedAndVerified = compatibleRelease != null && previousSnapshot.IsDownloadedAndVerified,
+                        DownloadedInstallerPath = compatibleRelease != null ? previousSnapshot.DownloadedInstallerPath : null,
+                        VerificationResult = compatibleRelease != null ? previousSnapshot.VerificationResult : null,
+                        DownloadProgress = previousSnapshot.DownloadProgress,
+                        StatusMessage = previousSnapshot.StatusMessage,
+                        ErrorMessage = previousSnapshot.ErrorMessage
+                    });
+                    immediateSnapshot = _state;
+                }
+                else if (previousSnapshot.Status is UpdateStatus.Downloading or UpdateStatus.Verifying)
+                {
+                    if (hasIncompatibleCandidate)
+                    {
+                        downloadToCancel = _downloadCts;
+                        downloadCompletionToAwait = _downloadCompletedTcs?.Task;
+                    }
+                    else
+                    {
+                        _state = ApplyInMemoryChannelState(previousSnapshot);
+                        immediateSnapshot = _state;
+                    }
+                }
+            }
+
+            if (immediateSnapshot != null)
+            {
+                StateChanged?.Invoke(immediateSnapshot);
+
+                bool activeBinaryInUse;
+                lock (_stateLock)
+                {
+                    activeBinaryInUse = _isInstallInProgress ||
+                                        _state.Status is UpdateStatus.InstallationInitiated or UpdateStatus.Downloading or UpdateStatus.Verifying;
+                }
+
+                if (!activeBinaryInUse)
+                {
+                    await CleanupIncompatiblePersistedDownloadAsync(newChannel).ConfigureAwait(false);
+                }
+
+                _logger.LogInformation(
+                    "Update channel updated during active operation: ReceiveTestUpdates={ReceiveTestUpdates}, PreferredTestChannel={PreferredTestChannel}, ActiveChannel={ActiveChannel}, Status={Status}.",
+                    settings.ReceiveTestUpdates, settings.PreferredTestChannel, newChannel, immediateSnapshot.Status);
+                return;
+            }
+
+            if (downloadToCancel != null)
+            {
+                try
+                {
+                    downloadToCancel.Cancel();
+                }
+                catch (ObjectDisposedException)
+                {
+                    // Download completed right as cancellation was requested.
+                }
+            }
+
+            if (downloadCompletionToAwait != null)
+            {
+                try
+                {
+                    await downloadCompletionToAwait.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+                }
+                catch
+                {
+                    // Unwinding cancellation/timeout handled defensively below.
+                }
+            }
+
+            await CleanupIncompatiblePersistedDownloadAsync(newChannel, previousSnapshot.AvailableRelease)
+                .ConfigureAwait(false);
+
+            var refreshedSettings = _settingsService.GetSettings();
+            if (!string.IsNullOrWhiteSpace(refreshedSettings.CachedReleasesJson))
+            {
+                var cachedLatest = GitHubReleaseParser.SelectLatestReleaseForChannel(refreshedSettings.CachedReleasesJson, newChannel);
+                if (cachedLatest != null)
+                {
+                    TryCommitReleaseEvaluation(cachedLatest, refreshedSettings, isManual: false, evalEpoch);
+                }
+                else if (previousSnapshot.AvailableRelease != null || previousSnapshot.IsNotificationVisible || downloadCompletionToAwait != null)
+                {
+                    TryCommitUpToDate(refreshedSettings, $"You're up to date ({UpdateChannelClassifier.GetDisplayName(newChannel)} channel).", evalEpoch);
+                }
+                else
+                {
+                    UpdateSnapshot(s => s);
+                }
+            }
+            else if (downloadCompletionToAwait != null ||
+                     (previousSnapshot.AvailableRelease != null &&
+                      !UpdateChannelClassifier.IsEligibleForChannel(previousSnapshot.AvailableRelease.ChannelClassification, newChannel)))
+            {
+                TryCommitUpToDate(refreshedSettings, $"You're up to date ({UpdateChannelClassifier.GetDisplayName(newChannel)} channel).", evalEpoch);
+            }
+            else
+            {
+                UpdateSnapshot(s => s);
+            }
+
+            _logger.LogInformation(
+                "Update channel updated: ReceiveTestUpdates={ReceiveTestUpdates}, PreferredTestChannel={PreferredTestChannel}, ActiveChannel={ActiveChannel}.",
+                settings.ReceiveTestUpdates, settings.PreferredTestChannel, newChannel);
+        }
+        finally
+        {
+            _channelGate.Release();
+        }
     }
 
     public async Task SkipAvailableVersionAsync()
@@ -619,22 +972,52 @@ public sealed class UpdateService : IUpdateService
         }
 
         CancellationTokenSource linkedCts;
+        TaskCompletionSource completedTcs;
         lock (_stateLock)
         {
+            if (!UpdateChannelClassifier.IsEligibleForChannel(targetRelease.ChannelClassification, _activeChannel))
+            {
+                _downloadGate.Release();
+                return;
+            }
+
             _downloadCts?.Dispose();
             _downloadCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             linkedCts = _downloadCts;
+            completedTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _downloadCompletedTcs = completedTcs;
         }
+
+        try
+        {
+            await ExecuteDownloadCoreAsync(targetRelease, linkedCts).ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (_stateLock)
+            {
+                if (ReferenceEquals(_downloadCompletedTcs, completedTcs))
+                {
+                    _downloadCompletedTcs = null;
+                }
+                _downloadCts?.Dispose();
+                _downloadCts = null;
+            }
+            completedTcs.TrySetResult();
+            _downloadGate.Release();
+        }
+    }
+
+    private async Task ExecuteDownloadCoreAsync(UpdateReleaseInfo targetRelease, CancellationTokenSource linkedCts)
+    {
+        var candidateFileName = $"River-Setup-x64-v{targetRelease.Version.NormalizedVersion}.exe";
+        var existingCandidate = Path.Combine(_downloadService.UpdatesTempDirectory, candidateFileName);
 
         try
         {
             var settings = _settingsService.GetSettings();
 
             // Check if a previously downloaded file for this exact version exists and verifies cleanly
-            var existingCandidate = Path.Combine(
-                _downloadService.UpdatesTempDirectory,
-                $"River-Setup-x64-v{targetRelease.Version.NormalizedVersion}.exe");
-
             if (File.Exists(existingCandidate))
             {
                 UpdateSnapshot(s => new UpdateStateSnapshot
@@ -655,6 +1038,12 @@ public sealed class UpdateService : IUpdateService
 
                 var cachedVerify = await _verifier.VerifyInstallerAsync(existingCandidate, targetRelease, linkedCts.Token)
                     .ConfigureAwait(false);
+
+                if (!IsReleaseStillCompatibleWithActiveChannel(targetRelease))
+                {
+                    await DiscardIncompatibleDownloadAsync(existingCandidate).ConfigureAwait(false);
+                    return;
+                }
 
                 if (cachedVerify.IsValid)
                 {
@@ -715,6 +1104,12 @@ public sealed class UpdateService : IUpdateService
             var downloadedPath = await _downloadService.DownloadInstallerAsync(targetRelease, progressHandler, linkedCts.Token)
                 .ConfigureAwait(false);
 
+            if (!IsReleaseStillCompatibleWithActiveChannel(targetRelease))
+            {
+                await DiscardIncompatibleDownloadAsync(downloadedPath).ConfigureAwait(false);
+                return;
+            }
+
             UpdateSnapshot(s => new UpdateStateSnapshot
             {
                 CurrentVersion = s.CurrentVersion,
@@ -733,6 +1128,12 @@ public sealed class UpdateService : IUpdateService
 
             var verification = await _verifier.VerifyInstallerAsync(downloadedPath, targetRelease, linkedCts.Token)
                 .ConfigureAwait(false);
+
+            if (!IsReleaseStillCompatibleWithActiveChannel(targetRelease))
+            {
+                await DiscardIncompatibleDownloadAsync(downloadedPath).ConfigureAwait(false);
+                return;
+            }
 
             if (!verification.IsValid)
             {
@@ -762,6 +1163,12 @@ public sealed class UpdateService : IUpdateService
         }
         catch (OperationCanceledException)
         {
+            if (!IsReleaseStillCompatibleWithActiveChannel(targetRelease))
+            {
+                await DiscardIncompatibleDownloadAsync(existingCandidate).ConfigureAwait(false);
+                return;
+            }
+
             var settings = _settingsService.GetSettings();
             UpdateSnapshot(s => new UpdateStateSnapshot
             {
@@ -784,35 +1191,30 @@ public sealed class UpdateService : IUpdateService
         {
             await ClearPersistedDownloadAsync().ConfigureAwait(false);
             _logger.LogError(secEx, "Security policy blocked update download.");
-            SetFailedDownloadState(targetRelease, secEx.Message);
+            SetFailedDownloadState(IsReleaseStillCompatibleWithActiveChannel(targetRelease) ? targetRelease : null, secEx.Message);
         }
         catch (IOException ioEx)
         {
             _logger.LogWarning(ioEx, "I/O failure while downloading installer.");
             bool exposeDetail = ioEx.Message.Contains("disk space", StringComparison.OrdinalIgnoreCase) ||
                                 ioEx.Message.StartsWith("Download incomplete:", StringComparison.OrdinalIgnoreCase);
-            SetFailedDownloadState(targetRelease, exposeDetail
-                ? ioEx.Message
-                : "Download was interrupted or failed to save cleanly. You can retry when ready.");
+            SetFailedDownloadState(
+                IsReleaseStillCompatibleWithActiveChannel(targetRelease) ? targetRelease : null,
+                exposeDetail
+                    ? ioEx.Message
+                    : "Download was interrupted or failed to save cleanly. You can retry when ready.");
         }
         catch (InvalidOperationException opEx) when (opEx.Message.StartsWith("Failed to download installer", StringComparison.OrdinalIgnoreCase))
         {
             _logger.LogWarning(opEx, "HTTP failure while downloading installer.");
-            SetFailedDownloadState(targetRelease, opEx.Message);
+            SetFailedDownloadState(IsReleaseStillCompatibleWithActiveChannel(targetRelease) ? targetRelease : null, opEx.Message);
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Update download failed.");
-            SetFailedDownloadState(targetRelease, "Failed to download the update. Please check your connection and try again.");
-        }
-        finally
-        {
-            lock (_stateLock)
-            {
-                _downloadCts?.Dispose();
-                _downloadCts = null;
-            }
-            _downloadGate.Release();
+            SetFailedDownloadState(
+                IsReleaseStillCompatibleWithActiveChannel(targetRelease) ? targetRelease : null,
+                "Failed to download the update. Please check your connection and try again.");
         }
     }
 
@@ -829,76 +1231,149 @@ public sealed class UpdateService : IUpdateService
         Action? requestAppShutdown = null,
         CancellationToken cancellationToken = default)
     {
-        var snapshot = CurrentState;
-        var release = snapshot.AvailableRelease;
-        var installerPath = snapshot.DownloadedInstallerPath;
-
-        if (release == null || string.IsNullOrWhiteSpace(installerPath))
+        UpdateReleaseInfo? release;
+        string? installerPath;
+        lock (_stateLock)
         {
-            return new InstallerLaunchResult
+            release = _state.AvailableRelease;
+            installerPath = _state.DownloadedInstallerPath;
+
+            if (release == null || string.IsNullOrWhiteSpace(installerPath))
             {
-                Status = InstallerLaunchStatus.FileNotFound,
-                ErrorMessage = "No downloaded update is available to install."
-            };
-        }
-
-        // 1. Always re-verify SHA-256 and optional signature directly before launch (defense-in-depth)
-        var settings = _settingsService.GetSettings();
-        UpdateSnapshot(s => new UpdateStateSnapshot
-        {
-            CurrentVersion = s.CurrentVersion,
-            Status = UpdateStatus.Verifying,
-            AutoCheckEnabled = settings.AutoCheckEnabled,
-            LastCheckedUtc = settings.LastCheckedUtc,
-            LastSuccessfulCheckUtc = settings.LastSuccessfulCheckUtc,
-            SkippedVersion = settings.SkippedVersion,
-            AvailableRelease = release,
-            IsSkippedAvailableVersion = s.IsSkippedAvailableVersion,
-            IsDownloadedAndVerified = false,
-            DownloadedInstallerPath = installerPath,
-            StatusMessage = "Re-verifying installer integrity before launching...",
-            ErrorMessage = null
-        });
-
-        var verification = await _verifier.VerifyInstallerAsync(installerPath, release, cancellationToken)
-            .ConfigureAwait(false);
-
-        if (!verification.IsValid)
-        {
-            await ClearPersistedDownloadAsync().ConfigureAwait(false);
-            var errMsg = verification.FailureReason ?? "Installer failed security verification and was deleted.";
-            SetFailedDownloadState(release, errMsg);
-            return new InstallerLaunchResult
-            {
-                Status = InstallerLaunchStatus.Failed,
-                ErrorMessage = errMsg
-            };
-        }
-
-        // 2. Save pending state, flush progress/settings, stop playback cleanly prior to launching installer
-        if (prepareForShutdownAsync != null)
-        {
-            try
-            {
-                await prepareForShutdownAsync().ConfigureAwait(false);
+                return new InstallerLaunchResult
+                {
+                    Status = InstallerLaunchStatus.FileNotFound,
+                    ErrorMessage = "No downloaded update is available to install."
+                };
             }
-            catch (Exception ex)
+
+            if (!UpdateChannelClassifier.IsEligibleForChannel(release.ChannelClassification, _activeChannel))
             {
-                _logger.LogWarning(ex, "Error preparing application state prior to update launch; continuing safely.");
+                return new InstallerLaunchResult
+                {
+                    Status = InstallerLaunchStatus.Failed,
+                    ErrorMessage = "This installer belongs to a different update channel and is no longer selected."
+                };
             }
+
+            _isInstallInProgress = true;
         }
 
-        // 3. Launch verified installer and let Windows handle UAC elevation prompt
-        var launchResult = await _launcher.LaunchInstallerAsync(installerPath, cancellationToken)
-            .ConfigureAwait(false);
-
-        if (launchResult.Status == InstallerLaunchStatus.UacCancelled)
+        try
         {
-            _logger.LogInformation("User declined Windows UAC elevation prompt; keeping River open with verified update preserved.");
+            // 1. Always re-verify SHA-256 and optional signature directly before launch (defense-in-depth)
+            var settings = _settingsService.GetSettings();
             UpdateSnapshot(s => new UpdateStateSnapshot
             {
                 CurrentVersion = s.CurrentVersion,
-                Status = UpdateStatus.ReadyToInstall,
+                Status = UpdateStatus.Verifying,
+                AutoCheckEnabled = settings.AutoCheckEnabled,
+                LastCheckedUtc = settings.LastCheckedUtc,
+                LastSuccessfulCheckUtc = settings.LastSuccessfulCheckUtc,
+                SkippedVersion = settings.SkippedVersion,
+                AvailableRelease = release,
+                IsSkippedAvailableVersion = s.IsSkippedAvailableVersion,
+                IsDownloadedAndVerified = false,
+                DownloadedInstallerPath = installerPath,
+                StatusMessage = "Re-verifying installer integrity before launching...",
+                ErrorMessage = null
+            });
+
+            var verification = await _verifier.VerifyInstallerAsync(installerPath, release, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (!verification.IsValid)
+            {
+                await ClearPersistedDownloadAsync().ConfigureAwait(false);
+                var errMsg = verification.FailureReason ?? "Installer failed security verification and was deleted.";
+                SetFailedDownloadState(release, errMsg);
+                return new InstallerLaunchResult
+                {
+                    Status = InstallerLaunchStatus.Failed,
+                    ErrorMessage = errMsg
+                };
+            }
+
+            // 2. Save pending state, flush progress/settings, stop playback cleanly prior to launching installer
+            if (prepareForShutdownAsync != null)
+            {
+                try
+                {
+                    await prepareForShutdownAsync().ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Error preparing application state prior to update launch; continuing safely.");
+                }
+            }
+
+            // 3. Launch verified installer and let Windows handle UAC elevation prompt
+            var launchResult = await _launcher.LaunchInstallerAsync(installerPath, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (launchResult.Status == InstallerLaunchStatus.UacCancelled)
+            {
+                _logger.LogInformation("User declined Windows UAC elevation prompt; keeping River open with verified update preserved.");
+                if (!IsReleaseStillCompatibleWithActiveChannel(release))
+                {
+                    lock (_stateLock)
+                    {
+                        _isInstallInProgress = false;
+                    }
+                    await CleanupIncompatiblePersistedDownloadAsync(CurrentState.ActiveChannel, release).ConfigureAwait(false);
+                    var postUacSettings = _settingsService.GetSettings();
+                    UpdateSnapshot(s => new UpdateStateSnapshot
+                    {
+                        CurrentVersion = s.CurrentVersion,
+                        Status = UpdateStatus.UpToDate,
+                        AutoCheckEnabled = postUacSettings.AutoCheckEnabled,
+                        LastCheckedUtc = postUacSettings.LastCheckedUtc,
+                        LastSuccessfulCheckUtc = postUacSettings.LastSuccessfulCheckUtc,
+                        SkippedVersion = postUacSettings.SkippedVersion,
+                        AvailableRelease = null,
+                        IsSkippedAvailableVersion = false,
+                        IsNotificationVisible = false,
+                        IsDownloadedAndVerified = false,
+                        DownloadedInstallerPath = null,
+                        VerificationResult = null,
+                        DownloadProgress = null,
+                        StatusMessage = $"You're up to date ({UpdateChannelClassifier.GetDisplayName(_activeChannel)} channel).",
+                        ErrorMessage = null
+                    });
+                    return launchResult;
+                }
+
+                UpdateSnapshot(s => new UpdateStateSnapshot
+                {
+                    CurrentVersion = s.CurrentVersion,
+                    Status = UpdateStatus.ReadyToInstall,
+                    AutoCheckEnabled = settings.AutoCheckEnabled,
+                    LastCheckedUtc = settings.LastCheckedUtc,
+                    LastSuccessfulCheckUtc = settings.LastSuccessfulCheckUtc,
+                    SkippedVersion = settings.SkippedVersion,
+                    AvailableRelease = release,
+                    IsSkippedAvailableVersion = s.IsSkippedAvailableVersion,
+                    IsDownloadedAndVerified = true,
+                    DownloadedInstallerPath = installerPath,
+                    VerificationResult = verification,
+                    StatusMessage = "Installation cancelled at Windows permission prompt. Verified installer is still ready.",
+                    ErrorMessage = null
+                });
+                return launchResult;
+            }
+
+            if (launchResult.Status != InstallerLaunchStatus.Launched)
+            {
+                var err = launchResult.ErrorMessage ?? "Could not start the River installer.";
+                SetFailedDownloadState(release, err, keepDownloadedPath: File.Exists(installerPath) ? installerPath : null);
+                return launchResult;
+            }
+
+            // 4. Installer launched -> transition to InstallationInitiated and close River cleanly
+            UpdateSnapshot(s => new UpdateStateSnapshot
+            {
+                CurrentVersion = s.CurrentVersion,
+                Status = UpdateStatus.InstallationInitiated,
                 AutoCheckEnabled = settings.AutoCheckEnabled,
                 LastCheckedUtc = settings.LastCheckedUtc,
                 LastSuccessfulCheckUtc = settings.LastSuccessfulCheckUtc,
@@ -908,42 +1383,23 @@ public sealed class UpdateService : IUpdateService
                 IsDownloadedAndVerified = true,
                 DownloadedInstallerPath = installerPath,
                 VerificationResult = verification,
-                StatusMessage = "Installation cancelled at Windows permission prompt. Verified installer is still ready.",
+                StatusMessage = $"Installer started for v{release.Version.NormalizedVersion}. Closing River to apply update...",
                 ErrorMessage = null
             });
+
+            _logger.LogInformation("Verified installer launched for v{Version}. Initiating graceful River shutdown.",
+                release.Version.NormalizedVersion);
+
+            requestAppShutdown?.Invoke();
             return launchResult;
         }
-
-        if (launchResult.Status != InstallerLaunchStatus.Launched)
+        finally
         {
-            var err = launchResult.ErrorMessage ?? "Could not start the River installer.";
-            SetFailedDownloadState(release, err, keepDownloadedPath: File.Exists(installerPath) ? installerPath : null);
-            return launchResult;
+            lock (_stateLock)
+            {
+                _isInstallInProgress = false;
+            }
         }
-
-        // 4. Installer launched -> transition to InstallationInitiated and close River cleanly
-        UpdateSnapshot(s => new UpdateStateSnapshot
-        {
-            CurrentVersion = s.CurrentVersion,
-            Status = UpdateStatus.InstallationInitiated,
-            AutoCheckEnabled = settings.AutoCheckEnabled,
-            LastCheckedUtc = settings.LastCheckedUtc,
-            LastSuccessfulCheckUtc = settings.LastSuccessfulCheckUtc,
-            SkippedVersion = settings.SkippedVersion,
-            AvailableRelease = release,
-            IsSkippedAvailableVersion = s.IsSkippedAvailableVersion,
-            IsDownloadedAndVerified = true,
-            DownloadedInstallerPath = installerPath,
-            VerificationResult = verification,
-            StatusMessage = $"Installer started for v{release.Version.NormalizedVersion}. Closing River to apply update...",
-            ErrorMessage = null
-        });
-
-        _logger.LogInformation("Verified installer launched for v{Version}. Initiating graceful River shutdown.",
-            release.Version.NormalizedVersion);
-
-        requestAppShutdown?.Invoke();
-        return launchResult;
     }
 
     private async Task PersistVerifiedDownloadAsync(
@@ -951,12 +1407,24 @@ public sealed class UpdateService : IUpdateService
         string filePath,
         UpdateVerificationResult verification)
     {
+        if (!IsReleaseStillCompatibleWithActiveChannel(release))
+        {
+            await DiscardIncompatibleDownloadAsync(filePath).ConfigureAwait(false);
+            return;
+        }
+
         await _settingsService.UpdateAsync(u =>
         {
             u.DownloadedInstallerPath = filePath;
             u.DownloadedInstallerVersion = release.Version.NormalizedVersion;
             u.DownloadedInstallerSha256 = verification.CalculatedSha256;
         }).ConfigureAwait(false);
+
+        if (!IsReleaseStillCompatibleWithActiveChannel(release))
+        {
+            await DiscardIncompatibleDownloadAsync(filePath).ConfigureAwait(false);
+            return;
+        }
 
         var settings = _settingsService.GetSettings();
         UpdateSnapshot(s => new UpdateStateSnapshot
@@ -994,19 +1462,18 @@ public sealed class UpdateService : IUpdateService
         }).ConfigureAwait(false);
     }
 
-    private void SetFailedDownloadState(UpdateReleaseInfo release, string message, string? keepDownloadedPath = null)
+    private void SetFailedDownloadState(UpdateReleaseInfo? release, string message, string? keepDownloadedPath = null)
     {
-        var settings = _settingsService.GetSettings();
         UpdateSnapshot(s => new UpdateStateSnapshot
         {
             CurrentVersion = s.CurrentVersion,
             Status = UpdateStatus.Failed,
-            AutoCheckEnabled = settings.AutoCheckEnabled,
-            LastCheckedUtc = settings.LastCheckedUtc,
-            LastSuccessfulCheckUtc = settings.LastSuccessfulCheckUtc,
-            SkippedVersion = settings.SkippedVersion,
+            AutoCheckEnabled = s.AutoCheckEnabled,
+            LastCheckedUtc = s.LastCheckedUtc,
+            LastSuccessfulCheckUtc = s.LastSuccessfulCheckUtc,
+            SkippedVersion = s.SkippedVersion,
             AvailableRelease = release,
-            IsSkippedAvailableVersion = s.IsSkippedAvailableVersion,
+            IsSkippedAvailableVersion = release != null && s.IsSkippedAvailableVersion,
             IsNotificationVisible = false,
             IsDownloadedAndVerified = !string.IsNullOrEmpty(keepDownloadedPath),
             DownloadedInstallerPath = keepDownloadedPath,
@@ -1016,19 +1483,141 @@ public sealed class UpdateService : IUpdateService
         });
     }
 
+    private bool IsReleaseStillCompatibleWithActiveChannel(UpdateReleaseInfo release)
+    {
+        lock (_stateLock)
+        {
+            return UpdateChannelClassifier.IsEligibleForChannel(release.ChannelClassification, _activeChannel);
+        }
+    }
+
+    private async Task DiscardIncompatibleDownloadAsync(string? filePath)
+    {
+        DeleteUninstalledReleaseFileSafely(filePath);
+        await ClearPersistedDownloadAsync().ConfigureAwait(false);
+        UpdateSnapshot(s => new UpdateStateSnapshot
+        {
+            CurrentVersion = s.CurrentVersion,
+            Status = UpdateStatus.UpToDate,
+            AutoCheckEnabled = s.AutoCheckEnabled,
+            LastCheckedUtc = s.LastCheckedUtc,
+            LastSuccessfulCheckUtc = s.LastSuccessfulCheckUtc,
+            SkippedVersion = s.SkippedVersion,
+            AvailableRelease = null,
+            IsSkippedAvailableVersion = false,
+            IsNotificationVisible = false,
+            IsDownloadedAndVerified = false,
+            DownloadedInstallerPath = null,
+            VerificationResult = null,
+            DownloadProgress = null,
+            StatusMessage = $"You're up to date ({UpdateChannelClassifier.GetDisplayName(_activeChannel)} channel).",
+            ErrorMessage = null
+        });
+    }
+
+    private void DeleteUninstalledReleaseFileSafely(string? filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath))
+        {
+            return;
+        }
+
+        lock (_stateLock)
+        {
+            if (_isInstallInProgress || _state.Status == UpdateStatus.InstallationInitiated)
+            {
+                return;
+            }
+        }
+
+        _downloadService.DeleteFileIfExists(filePath);
+    }
+
+    private async Task CleanupIncompatiblePersistedDownloadAsync(
+        UpdateChannel activeChannel,
+        UpdateReleaseInfo? previousRelease = null)
+    {
+        lock (_stateLock)
+        {
+            if (_isInstallInProgress || _state.Status == UpdateStatus.InstallationInitiated)
+            {
+                return;
+            }
+        }
+
+        var settings = _settingsService.GetSettings();
+        bool shouldClearMetadata = false;
+
+        if (!string.IsNullOrWhiteSpace(settings.DownloadedInstallerVersion))
+        {
+            if (!SemanticVersion.TryParse(settings.DownloadedInstallerVersion, out var dlVer) || dlVer == null)
+            {
+                shouldClearMetadata = true;
+            }
+            else
+            {
+                var cls = UpdateChannelClassifier.ClassifyVersion(dlVer);
+                if (!UpdateChannelClassifier.IsEligibleForChannel(cls, activeChannel))
+                {
+                    shouldClearMetadata = true;
+                    DeleteUninstalledReleaseFileSafely(settings.DownloadedInstallerPath);
+                }
+            }
+        }
+        else if (!string.IsNullOrWhiteSpace(settings.DownloadedInstallerPath))
+        {
+            shouldClearMetadata = true;
+        }
+
+        if (previousRelease != null &&
+            !UpdateChannelClassifier.IsEligibleForChannel(previousRelease.ChannelClassification, activeChannel))
+        {
+            var previousCandidatePath = Path.Combine(
+                _downloadService.UpdatesTempDirectory,
+                $"River-Setup-x64-v{previousRelease.Version.NormalizedVersion}.exe");
+            DeleteUninstalledReleaseFileSafely(previousCandidatePath);
+
+            if (string.Equals(settings.DownloadedInstallerVersion, previousRelease.Version.NormalizedVersion, StringComparison.OrdinalIgnoreCase))
+            {
+                shouldClearMetadata = true;
+                DeleteUninstalledReleaseFileSafely(settings.DownloadedInstallerPath);
+            }
+        }
+
+        if (shouldClearMetadata)
+        {
+            await ClearPersistedDownloadAsync().ConfigureAwait(false);
+        }
+    }
+
     private void CleanupObsoleteCachedInstallers(UpdateSettings settings)
     {
         try
         {
+            lock (_stateLock)
+            {
+                if (_isInstallInProgress || _state?.Status == UpdateStatus.InstallationInitiated)
+                {
+                    return;
+                }
+            }
+
             if (SemanticVersion.TryParse(_appEnvironment.ApplicationVersion, out var currentVer) &&
                 currentVer != null &&
                 !string.IsNullOrWhiteSpace(settings.DownloadedInstallerVersion) &&
                 SemanticVersion.TryParse(settings.DownloadedInstallerVersion, out var cachedVer) &&
-                cachedVer != null &&
-                cachedVer <= currentVer)
+                cachedVer != null)
             {
-                _downloadService.DeleteFileIfExists(settings.DownloadedInstallerPath);
-                _ = ClearPersistedDownloadAsync();
+                var cachedClassification = UpdateChannelClassifier.ClassifyVersion(cachedVer);
+                bool obsoleteVersion = cachedVer <= currentVer;
+                bool incompatibleChannel = !UpdateChannelClassifier.IsEligibleForChannel(
+                    cachedClassification, settings.EffectiveChannel);
+
+                if (obsoleteVersion || incompatibleChannel)
+                {
+                    _downloadService.DeleteFileIfExists(settings.DownloadedInstallerPath);
+                    _ = ClearPersistedDownloadAsync();
+                }
             }
         }
         catch (Exception ex)
@@ -1042,11 +1631,43 @@ public sealed class UpdateService : IUpdateService
         UpdateStateSnapshot updated;
         lock (_stateLock)
         {
-            updated = transform(_state);
+            updated = ApplyInMemoryChannelState(transform(_state));
             _state = updated;
         }
 
         StateChanged?.Invoke(updated);
+    }
+
+    private UpdateStateSnapshot ApplyInMemoryChannelState(UpdateStateSnapshot snapshot)
+    {
+        if (snapshot.ReceiveTestUpdates == _receiveTestUpdates &&
+            snapshot.PreferredTestChannel == _preferredTestChannel &&
+            snapshot.ActiveChannel == _activeChannel)
+        {
+            return snapshot;
+        }
+
+        return new UpdateStateSnapshot
+        {
+            CurrentVersion = snapshot.CurrentVersion,
+            Status = snapshot.Status,
+            AutoCheckEnabled = snapshot.AutoCheckEnabled,
+            ReceiveTestUpdates = _receiveTestUpdates,
+            PreferredTestChannel = _preferredTestChannel,
+            ActiveChannel = _activeChannel,
+            LastCheckedUtc = snapshot.LastCheckedUtc,
+            LastSuccessfulCheckUtc = snapshot.LastSuccessfulCheckUtc,
+            SkippedVersion = snapshot.SkippedVersion,
+            AvailableRelease = snapshot.AvailableRelease,
+            IsSkippedAvailableVersion = snapshot.IsSkippedAvailableVersion,
+            IsNotificationVisible = snapshot.IsNotificationVisible,
+            IsDownloadedAndVerified = snapshot.IsDownloadedAndVerified,
+            DownloadedInstallerPath = snapshot.DownloadedInstallerPath,
+            VerificationResult = snapshot.VerificationResult,
+            DownloadProgress = snapshot.DownloadProgress,
+            StatusMessage = snapshot.StatusMessage,
+            ErrorMessage = snapshot.ErrorMessage
+        };
     }
 
     public async Task StopAsync()
@@ -1106,6 +1727,7 @@ public sealed class UpdateService : IUpdateService
         _downloadCts = null;
         _checkGate.Dispose();
         _downloadGate.Dispose();
+        _channelGate.Dispose();
         _downloadService.CleanupPartialDownloads();
     }
 }

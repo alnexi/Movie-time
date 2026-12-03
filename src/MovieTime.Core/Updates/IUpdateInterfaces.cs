@@ -100,6 +100,8 @@ public interface IUpdateService : IDisposable
 
     Task SetAutoCheckEnabledAsync(bool enabled);
 
+    Task SetUpdateChannelAsync(bool receiveTestUpdates, UpdateChannel? preferredTestChannel = null);
+
     Task SkipAvailableVersionAsync();
 
     Task ClearSkippedVersionAsync();

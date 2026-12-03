@@ -246,6 +246,60 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         }
     }
 
+    public bool ReceiveTestUpdates
+    {
+        get => _updateState.ReceiveTestUpdates;
+        set
+        {
+            if (_updateService != null && _updateState.ReceiveTestUpdates != value)
+            {
+                _ = SetUpdateChannelAsync(value);
+            }
+        }
+    }
+
+    public UpdateChannel EffectiveUpdateChannel => _updateState.ActiveChannel;
+
+    public UpdateChannel PreferredTestChannel =>
+        UpdateChannelClassifier.SanitizePreferredTestChannel(_updateState.PreferredTestChannel);
+
+    public bool IsPreReleaseChannelSelected
+    {
+        get => _updateState.ReceiveTestUpdates && PreferredTestChannel == UpdateChannel.PreRelease;
+        set
+        {
+            if (value && (!_updateState.ReceiveTestUpdates || _updateState.ActiveChannel != UpdateChannel.PreRelease))
+            {
+                _ = SetUpdateChannelAsync(true, UpdateChannel.PreRelease);
+            }
+        }
+    }
+
+    public bool IsDeveloperBetaChannelSelected
+    {
+        get => _updateState.ReceiveTestUpdates && PreferredTestChannel == UpdateChannel.DeveloperBeta;
+        set
+        {
+            if (value && (!_updateState.ReceiveTestUpdates || _updateState.ActiveChannel != UpdateChannel.DeveloperBeta))
+            {
+                _ = SetUpdateChannelAsync(true, UpdateChannel.DeveloperBeta);
+            }
+        }
+    }
+
+    public string ActiveChannelDisplayName =>
+        UpdateChannelClassifier.GetDisplayName(_updateState.ActiveChannel);
+
+    public Task SetUpdateChannelAsync(bool receiveTestUpdates, UpdateChannel? preferredTestChannel = null)
+    {
+        if (_updateService == null)
+        {
+            return Task.CompletedTask;
+        }
+
+        return _updateService.SetUpdateChannelAsync(receiveTestUpdates, preferredTestChannel);
+    }
+
     public string CurrentInstalledVersionText => $"River v{_updateState.CurrentVersion}";
 
     public string LastUpdateCheckDisplay
@@ -288,7 +342,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         _ => "Up to date"
     };
 
-    public string UpdateStatusDescription => _updateState.StatusMessage ?? "You are running the latest stable version of River.";
+    public string UpdateStatusDescription => _updateState.StatusMessage ?? "You are running the latest version of River.";
 
     public bool IsUpdateStatusUpToDate => _updateState.Status == UpdateStatus.UpToDate;
     public bool IsUpdateStatusAvailable => _updateState.Status == UpdateStatus.UpdateAvailable;
@@ -589,6 +643,12 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         {
             _updateState = snapshot;
             OnPropertyChanged(nameof(AutoCheckForUpdates));
+            OnPropertyChanged(nameof(ReceiveTestUpdates));
+            OnPropertyChanged(nameof(EffectiveUpdateChannel));
+            OnPropertyChanged(nameof(PreferredTestChannel));
+            OnPropertyChanged(nameof(IsPreReleaseChannelSelected));
+            OnPropertyChanged(nameof(IsDeveloperBetaChannelSelected));
+            OnPropertyChanged(nameof(ActiveChannelDisplayName));
             OnPropertyChanged(nameof(CurrentInstalledVersionText));
             OnPropertyChanged(nameof(LastUpdateCheckDisplay));
             OnPropertyChanged(nameof(UpdateStatus));

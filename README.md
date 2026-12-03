@@ -90,8 +90,9 @@ Everything in River runs 100% locally. There are no cloud accounts, no subscript
 - **Single-Instance Routing**: Opening a video externally sends the file directly to your existing River window without starting duplicate processes.
 - **Native Shortcuts & Uninstaller**: Installs clean Start Menu and Desktop shortcuts and registers cleanly in Windows *Installed apps* (*Add or remove programs*).
 - **Built-in Automatic Update System**:
-  - Configurable background checks (every 24 hours after a 15-second startup delay, using ETag / `304 Not Modified` caching) against official published stable releases in [`alnexi/Movie-time`](https://github.com/alnexi/Movie-time/releases). Auto-checking can be toggled anytime in **Settings → Software Updates**.
-  - Strict origin and integrity verification: installer downloads are restricted to official GitHub HTTPS release assets and cryptographically verified via SHA-256 against `River-Setup-x64.exe.sha256` before launch.
+  - Configurable background checks (every 24 hours after a 15-second startup delay, using ETag / `304 Not Modified` caching) against official published releases in [`alnexi/Movie-time`](https://github.com/alnexi/Movie-time/releases). Auto-checking can be toggled anytime in **Settings → Software Updates**.
+  - **Opt-In Update Channels**: Defaults strictly to **Stable** (`vX.Y.Z`, GitHub `prerelease: false`). Users can opt in under **Settings → Software Updates → Update Channel** to receive test builds via either **Pre-release** (`vX.Y.Z-rc.N`, GitHub `prerelease: true`, includes Stable + Release Candidates) or **Developer Beta** (`vX.Y.Z-beta.N`, GitHub `prerelease: true`, includes Stable + Developer Betas), with downgrade protection across channel switches.
+  - Strict origin and integrity verification across all channels: installer downloads are restricted to official GitHub HTTPS release assets and cryptographically verified via SHA-256 against `River-Setup-x64.exe.sha256` before launch.
   - Safe in-place upgrades preserve your local SQLite library, scan roots, watch history, artwork, and settings under `%LocalAppData%\MovieTime`.
 
 ---
