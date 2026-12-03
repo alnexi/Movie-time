@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-04 (River — Customizable Player HUD Appearance)
+
+### Added
+- **Customizable Video Player HUD Appearance (`Settings → Player → HUD Appearance`)**:
+  - Added selectable **Tinted** (default) and **Transparent** HUD appearance styles in `SettingsView` and `SettingsViewModel` with visual preview cards, live persistence inside `theme_settings.json` (`ThemeSettings`, `ThemeSettingsService`), and resilient fallback to `Tinted` on missing or invalid configuration values (`PlayerHudAppearance`).
+  - **Transparent** mode preserves River's original translucent Liquid Glass HUD layout, button sizing, spacing, and specular borders verbatim (`PlayerView`).
+  - **Tinted** mode keeps the exact same unboxed control layout while applying minimal subtle dark tinting, unringed transport circles, restrained vignette contrast, and clean hover/pressed states (`HudActionButtonStyle`).
+  - Live switching applies immediately to active playback via `PlayerViewModel` and `DispatcherQueue` without interrupting media playback, volume, speed, or HUD auto-hide timing, and restores automatically for newly opened videos.
+
+### Tests
+- Added `PlayerHudAppearanceTests.cs` (15 tests covering persistence, invalid/corrupt fallbacks, live switching, playback state preservation, HUD auto-hide parity, and Settings tab indices) and updated `AppConstantsTests.cs` for `v1.5.0` (495/495 automated tests passing).
+
 ## [1.4.0] - 2026-12-03 (River — Opt-In Update Channels)
 
 ### Added
