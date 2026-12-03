@@ -11,6 +11,7 @@ using MovieTime.Core.Database.Repositories;
 using MovieTime.Core.Entities;
 using MovieTime.Core.Playback;
 using MovieTime.Core.Services;
+using MovieTime.Core.Theme;
 
 namespace MovieTime.App.ViewModels;
 
@@ -29,6 +30,7 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
     private readonly ISeasonRepository? _seasonRepository;
     private readonly IFilePickerService? _filePickerService;
     private readonly ISubtitleSettingsService? _subtitleSettingsService;
+    private readonly IThemeSettingsService? _themeSettingsService;
     private readonly ILogger<PlayerViewModel> _logger;
     private readonly IDispatcherService? _dispatcher;
 
@@ -70,6 +72,7 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
     private bool _isSubtitleMenuOpen;
     private bool _isInfoOpen;
     private bool _isFullscreen;
+    private PlayerHudAppearance _hudAppearance = PlayerHudAppearance.Tinted;
     private bool _hasError;
     private string? _errorMessage;
     private bool _isDraggingSlider;
@@ -332,6 +335,23 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         set => SetProperty(ref _isFullscreen, value);
     }
 
+    public PlayerHudAppearance HudAppearance
+    {
+        get => _hudAppearance;
+        private set
+        {
+            var sanitized = PlayerHudAppearanceHelper.Sanitize(value);
+            if (SetProperty(ref _hudAppearance, sanitized))
+            {
+                OnPropertyChanged(nameof(IsTransparentHud));
+                OnPropertyChanged(nameof(IsTintedHud));
+            }
+        }
+    }
+
+    public bool IsTransparentHud => _hudAppearance == PlayerHudAppearance.Transparent;
+    public bool IsTintedHud => _hudAppearance == PlayerHudAppearance.Tinted;
+
     public bool HasError
     {
         get => _hasError;
@@ -491,7 +511,8 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         ISeriesRepository? seriesRepository = null,
         ISeasonRepository? seasonRepository = null,
         ISubtitleSettingsService? subtitleSettingsService = null,
-        IHudInactivityTimer? hudInactivityTimer = null)
+        IHudInactivityTimer? hudInactivityTimer = null,
+        IThemeSettingsService? themeSettingsService = null)
     {
         _playerService = playerService ?? throw new ArgumentNullException(nameof(playerService));
         _movieRepository = movieRepository ?? throw new ArgumentNullException(nameof(movieRepository));
@@ -504,6 +525,13 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         _dispatcher = dispatcher;
         _filePickerService = filePickerService;
         _subtitleSettingsService = subtitleSettingsService;
+        _themeSettingsService = themeSettingsService;
+        _hudAppearance = PlayerHudAppearanceHelper.Sanitize(
+            _themeSettingsService?.CurrentSettings.PlayerHudAppearance ?? PlayerHudAppearanceHelper.Default);
+        if (_themeSettingsService != null)
+        {
+            _themeSettingsService.SettingsChanged += OnThemeSettingsChanged;
+        }
         _subtitleSettings = _subtitleSettingsService?.GetSettings() ?? _playerService.CurrentSubtitleSettings ?? new SubtitleSettings();
         _hudInactivityTimer = hudInactivityTimer ?? new SingleShotHudInactivityTimer();
         _hudInactivityTimer.Interval = HudInactivityTimeout;
@@ -644,18 +672,39 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         _movieId = movieId ?? 0;
         _episodeId = episodeId ?? 0;
 
-        // Restore global persistent subtitle appearance preferences
+        // Restore global persistent subtitle and HUD appearance preferences
         _subtitleSettings = _subtitleSettingsService?.GetSettings() ?? _playerService.CurrentSubtitleSettings ?? _subtitleSettings;
+        var initialHudAppearance = PlayerHudAppearanceHelper.Sanitize(
+            _themeSettingsService?.CurrentSettings.PlayerHudAppearance ?? _hudAppearance);
         RunOnUi(() =>
         {
             HasError = false;
             ErrorMessage = null;
             IsControlsVisible = true;
+            HudAppearance = initialHudAppearance;
             NotifySubtitleSettingsChanged();
         });
 
         try
         {
+            if (_themeSettingsService != null)
+            {
+                var loadedThemeSettings = await _themeSettingsService.LoadSettingsAsync().ConfigureAwait(false);
+                if (!IsCurrentPlaybackSession(sessionId) || sessionCt.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                var restoredHudAppearance = PlayerHudAppearanceHelper.Sanitize(loadedThemeSettings.PlayerHudAppearance);
+                RunOnUi(() =>
+                {
+                    if (!_disposed && IsCurrentPlaybackSession(sessionId))
+                    {
+                        HudAppearance = restoredHudAppearance;
+                    }
+                });
+            }
+
             bool exists = !string.IsNullOrWhiteSpace(targetPath)
                 && await Task.Run(() => File.Exists(targetPath), sessionCt).ConfigureAwait(false);
 
@@ -1600,6 +1649,18 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         return $"{ts.Minutes:D2}:{ts.Seconds:D2}";
     }
 
+    private void OnThemeSettingsChanged(ThemeSettings settings)
+    {
+        var next = PlayerHudAppearanceHelper.Sanitize(settings.PlayerHudAppearance);
+        RunOnUi(() =>
+        {
+            if (!_disposed)
+            {
+                HudAppearance = next;
+            }
+        });
+    }
+
     public void Dispose()
     {
         lock (_hudTimerLock)
@@ -1614,6 +1675,11 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
             _hudInactivityTimer.Elapsed -= OnHudInactivityTimerElapsed;
             _hudInactivityTimer.Stop();
             _hudInactivityTimer.Dispose();
+        }
+
+        if (_themeSettingsService != null)
+        {
+            _themeSettingsService.SettingsChanged -= OnThemeSettingsChanged;
         }
 
         CancelPlaybackSession();

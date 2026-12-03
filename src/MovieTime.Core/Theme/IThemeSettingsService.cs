@@ -44,6 +44,11 @@ public interface IThemeSettingsService
     Task UpdateAmbientAnimationAsync(bool ambientEnabled);
 
     /// <summary>
+    /// Updates and persists the video player HUD appearance preference.
+    /// </summary>
+    Task UpdatePlayerHudAppearanceAsync(PlayerHudAppearance appearance);
+
+    /// <summary>
     /// Flushes any pending debounced disk writes immediately.
     /// </summary>
     Task FlushPendingSavesAsync();

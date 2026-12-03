@@ -57,9 +57,10 @@ public sealed class ThemeSettingsService : IThemeSettingsService
                     if (deserialized != null)
                     {
                         deserialized.ThemeValue = Math.Clamp(deserialized.ThemeValue, 0.0, 1.0);
+                        deserialized.PlayerHudAppearance = PlayerHudAppearanceHelper.Sanitize(deserialized.PlayerHudAppearance);
                         _currentSettings = deserialized;
-                        _logger.LogInformation("Loaded ThemeSettings: ThemeValue={ThemeValue:F2}, ReducedMotion={ReducedMotion}",
-                            _currentSettings.ThemeValue, _currentSettings.ReducedMotion);
+                        _logger.LogInformation("Loaded ThemeSettings: ThemeValue={ThemeValue:F2}, ReducedMotion={ReducedMotion}, PlayerHudAppearance={HudAppearance}",
+                            _currentSettings.ThemeValue, _currentSettings.ReducedMotion, _currentSettings.PlayerHudAppearance);
                     }
                 }
                 catch (Exception ex)
@@ -98,6 +99,7 @@ public sealed class ThemeSettingsService : IThemeSettingsService
         try
         {
             settings.ThemeValue = Math.Clamp(settings.ThemeValue, 0.0, 1.0);
+            settings.PlayerHudAppearance = PlayerHudAppearanceHelper.Sanitize(settings.PlayerHudAppearance);
             _currentSettings = settings;
             _isLoaded = true;
             await SaveInternalAsync(_currentSettings).ConfigureAwait(false);
@@ -199,6 +201,58 @@ public sealed class ThemeSettingsService : IThemeSettingsService
         finally
         {
             _lock.Release();
+        }
+    }
+
+    public async Task UpdatePlayerHudAppearanceAsync(PlayerHudAppearance appearance)
+    {
+        var sanitized = PlayerHudAppearanceHelper.Sanitize(appearance);
+        ThemeSettings? toNotify = null;
+
+        await _lock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (!_isLoaded)
+            {
+                var path = SettingsFilePath;
+                if (File.Exists(path))
+                {
+                    try
+                    {
+                        var json = await File.ReadAllTextAsync(path).ConfigureAwait(false);
+                        var deserialized = JsonSerializer.Deserialize<ThemeSettings>(json);
+                        if (deserialized != null)
+                        {
+                            deserialized.ThemeValue = Math.Clamp(deserialized.ThemeValue, 0.0, 1.0);
+                            deserialized.PlayerHudAppearance = PlayerHudAppearanceHelper.Sanitize(deserialized.PlayerHudAppearance);
+                            _currentSettings = deserialized;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex, "Failed to deserialize ThemeSettings from {Path} during HUD appearance update.", path);
+                        _currentSettings = new ThemeSettings();
+                    }
+                }
+
+                _isLoaded = true;
+            }
+
+            if (_currentSettings.PlayerHudAppearance != sanitized || !File.Exists(SettingsFilePath))
+            {
+                _currentSettings.PlayerHudAppearance = sanitized;
+                await SaveInternalAsync(_currentSettings).ConfigureAwait(false);
+                toNotify = _currentSettings;
+            }
+        }
+        finally
+        {
+            _lock.Release();
+        }
+
+        if (toNotify != null)
+        {
+            SettingsChanged?.Invoke(toNotify);
         }
     }
 

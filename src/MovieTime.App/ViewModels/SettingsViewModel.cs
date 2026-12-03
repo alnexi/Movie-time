@@ -23,13 +23,15 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
 {
     private readonly IMLibraryManagerService _libraryManager;
     private readonly IThemeManagerService? _themeManager;
+    private readonly IThemeSettingsService? _themeSettingsService;
     private readonly MovieTime.Core.Library.ILibraryAutoSyncService? _autoSyncService;
     private readonly IUpdateService? _updateService;
     private readonly IUpdateApplicationLifecycle? _updateLifecycle;
     private readonly IDispatcherService? _dispatcher;
     private readonly ILogger<SettingsViewModel> _logger;
 
-    private int _selectedTabIndex = 0; // 0 = General / Storage, 1 = Theme Experience, 2 = Software Updates
+    private int _selectedTabIndex = 0; // 0 = General / Storage, 1 = Theme Experience, 2 = Software Updates, 3 = Player
+    private PlayerHudAppearance _playerHudAppearance = PlayerHudAppearance.Tinted;
     private bool _isLoading;
     private bool _isScanning;
     private bool _isAddDialogOpen;
@@ -57,6 +59,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
                 OnPropertyChanged(nameof(IsGeneralTabSelected));
                 OnPropertyChanged(nameof(IsThemeTabSelected));
                 OnPropertyChanged(nameof(IsUpdatesTabSelected));
+                OnPropertyChanged(nameof(IsPlayerTabSelected));
             }
         }
     }
@@ -64,10 +67,87 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
     public bool IsGeneralTabSelected => _selectedTabIndex == 0;
     public bool IsThemeTabSelected => _selectedTabIndex == 1;
     public bool IsUpdatesTabSelected => _selectedTabIndex == 2;
+    public bool IsPlayerTabSelected => _selectedTabIndex == 3;
 
     public ICommand SelectGeneralTabCommand { get; }
     public ICommand SelectThemeTabCommand { get; }
     public ICommand SelectUpdatesTabCommand { get; }
+    public ICommand SelectPlayerTabCommand { get; }
+
+    public PlayerHudAppearance PlayerHudAppearance
+    {
+        get => _playerHudAppearance;
+        private set
+        {
+            var sanitized = PlayerHudAppearanceHelper.Sanitize(value);
+            if (SetProperty(ref _playerHudAppearance, sanitized))
+            {
+                OnPropertyChanged(nameof(IsTintedHudSelected));
+                OnPropertyChanged(nameof(IsTransparentHudSelected));
+                OnPropertyChanged(nameof(ActiveHudAppearanceDisplayName));
+            }
+        }
+    }
+
+    public bool IsTintedHudSelected
+    {
+        get => _playerHudAppearance == PlayerHudAppearance.Tinted;
+        set
+        {
+            if (value && _playerHudAppearance != PlayerHudAppearance.Tinted)
+            {
+                _ = SetPlayerHudAppearanceAsync(PlayerHudAppearance.Tinted);
+            }
+        }
+    }
+
+    public bool IsTransparentHudSelected
+    {
+        get => _playerHudAppearance == PlayerHudAppearance.Transparent;
+        set
+        {
+            if (value && _playerHudAppearance != PlayerHudAppearance.Transparent)
+            {
+                _ = SetPlayerHudAppearanceAsync(PlayerHudAppearance.Transparent);
+            }
+        }
+    }
+
+    public string ActiveHudAppearanceDisplayName => _playerHudAppearance == PlayerHudAppearance.Transparent
+        ? "Transparent"
+        : "Tinted";
+
+    public ICommand SetTintedHudCommand { get; }
+    public ICommand SetTransparentHudCommand { get; }
+
+    public async Task SetPlayerHudAppearanceAsync(PlayerHudAppearance appearance)
+    {
+        var sanitized = PlayerHudAppearanceHelper.Sanitize(appearance);
+        SyncPlayerHudAppearanceOnUi(sanitized);
+
+        if (_themeSettingsService != null)
+        {
+            await _themeSettingsService.UpdatePlayerHudAppearanceAsync(sanitized).ConfigureAwait(false);
+        }
+    }
+
+    private void SyncPlayerHudAppearanceOnUi(PlayerHudAppearance appearance)
+    {
+        void Apply()
+        {
+            if (_disposed) return;
+            PlayerHudAppearance = appearance;
+        }
+
+        if (_dispatcher != null)
+        {
+            _dispatcher.RunOnUi(Apply);
+        }
+        else
+        {
+            Apply();
+        }
+    }
 
     public double CurrentThemeValue => _themeManager?.CurrentThemeValue ?? 1.0;
     public AppThemeMode CurrentThemeMode => _themeManager?.CurrentMode ?? AppThemeMode.Night;
@@ -493,15 +573,23 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         IUpdateService? updateService = null,
         IUpdateApplicationLifecycle? updateLifecycle = null,
         IDispatcherService? dispatcher = null,
-        ILogger<SettingsViewModel>? logger = null)
+        ILogger<SettingsViewModel>? logger = null,
+        IThemeSettingsService? themeSettingsService = null)
     {
         _libraryManager = libraryManager ?? throw new ArgumentNullException(nameof(libraryManager));
         _themeManager = themeManager;
+        _themeSettingsService = themeSettingsService ?? (themeManager as ThemeManagerService)?.SettingsService;
         _autoSyncService = autoSyncService;
         _updateService = updateService;
         _updateLifecycle = updateLifecycle;
         _dispatcher = dispatcher;
         _logger = logger ?? NullLogger<SettingsViewModel>.Instance;
+
+        if (_themeSettingsService != null)
+        {
+            _playerHudAppearance = PlayerHudAppearanceHelper.Sanitize(_themeSettingsService.CurrentSettings.PlayerHudAppearance);
+            _themeSettingsService.SettingsChanged += OnThemeSettingsChanged;
+        }
 
         if (_autoSyncService != null)
         {
@@ -522,12 +610,15 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         SelectGeneralTabCommand = new RelayCommand(() => SelectedTabIndex = 0);
         SelectThemeTabCommand = new RelayCommand(() => SelectedTabIndex = 1);
         SelectUpdatesTabCommand = new RelayCommand(() => SelectedTabIndex = 2);
+        SelectPlayerTabCommand = new RelayCommand(() => SelectedTabIndex = 3);
         NavigateHomeCommand = new RelayCommand(() => NavigationRequested?.Invoke("Home"));
         NavigateMoviesCommand = new RelayCommand(() => NavigationRequested?.Invoke("Movies"));
 
         SetDayThemeCommand = new RelayCommand(() => _themeManager?.SetThemeValue(0.0));
         SetTwilightThemeCommand = new RelayCommand(() => _themeManager?.SetThemeValue(0.5));
         SetNightThemeCommand = new RelayCommand(() => _themeManager?.SetThemeValue(1.0));
+        SetTintedHudCommand = new RelayCommand(() => _ = SetPlayerHudAppearanceAsync(PlayerHudAppearance.Tinted));
+        SetTransparentHudCommand = new RelayCommand(() => _ = SetPlayerHudAppearanceAsync(PlayerHudAppearance.Transparent));
 
         CheckForUpdatesCommand = new AsyncRelayCommand(CheckForUpdatesAsync);
         DownloadUpdateCommand = new AsyncRelayCommand(DownloadUpdateAsync);
@@ -709,6 +800,11 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         }
     }
 
+    private void OnThemeSettingsChanged(ThemeSettings settings)
+    {
+        SyncPlayerHudAppearanceOnUi(settings.PlayerHudAppearance);
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
@@ -717,10 +813,20 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         {
             _updateService.StateChanged -= OnUpdateStateChanged;
         }
+        if (_themeSettingsService != null)
+        {
+            _themeSettingsService.SettingsChanged -= OnThemeSettingsChanged;
+        }
     }
 
     public async Task InitializeAsync()
     {
+        if (_themeSettingsService != null)
+        {
+            var settings = await _themeSettingsService.LoadSettingsAsync();
+            SyncPlayerHudAppearanceOnUi(settings.PlayerHudAppearance);
+        }
+
         await LoadLibrariesAsync();
     }
 

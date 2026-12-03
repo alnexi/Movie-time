@@ -1,11 +1,12 @@
 using System;
+using System.Text.Json.Serialization;
 
 namespace MovieTime.Core.Theme;
 
 /// <summary>
-/// Persistent settings model for the Movie Time interactive theme experience.
+/// Persistent settings model for the Movie Time interactive theme and visual customization experience.
 /// Stores exact normalized theme value in [0.0, 1.0], corresponding 0–100% percentage,
-/// continuous boat sinking animation state, and accessibility preferences.
+/// continuous boat sinking animation state, accessibility preferences, and player HUD appearance.
 /// </summary>
 public sealed class ThemeSettings
 {
@@ -37,6 +38,12 @@ public sealed class ThemeSettings
     /// Whether ambient water shimmer and background animations are enabled when idle.
     /// </summary>
     public bool AmbientAnimationEnabled { get; set; } = true;
+
+    /// <summary>
+    /// Selected visual style for the video player HUD overlay.
+    /// </summary>
+    [JsonConverter(typeof(ResilientPlayerHudAppearanceConverter))]
+    public PlayerHudAppearance PlayerHudAppearance { get; set; } = PlayerHudAppearance.Tinted;
 
     /// <summary>
     /// Computes the corresponding categorical theme mode.

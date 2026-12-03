@@ -24,6 +24,7 @@ public sealed class ThemeManagerService : IThemeManagerService
     public AppThemeMode CurrentMode => _currentMode;
     public bool ReducedMotion => _reducedMotion;
     public bool AmbientAnimationEnabled => _ambientAnimationEnabled;
+    public IThemeSettingsService SettingsService => _settingsService;
 
     public event Action<double, AppThemeMode>? ThemeChanged;
 

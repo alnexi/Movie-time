@@ -12,7 +12,7 @@
     IsTabStop="True">
 
     <UserControl.Resources>
-        <!-- Liquid Glass Specular Rim Border Brush -->
+        <!-- Liquid Glass Specular Rim Border Brush (Transparent / Original HUD) -->
         <LinearGradientBrush x:Key="LiquidGlassBorderBrush" StartPoint="0,0" EndPoint="1,1">
             <GradientStop Color="#B8FFFFFF" Offset="0.0" />
             <GradientStop Color="#40FFFFFF" Offset="0.28" />
@@ -20,7 +20,7 @@
             <GradientStop Color="#35FFFFFF" Offset="1.0" />
         </LinearGradientBrush>
 
-        <!-- Liquid Glass Translucent Surface Brush -->
+        <!-- Liquid Glass Translucent Surface Brush (Transparent / Original HUD) -->
         <LinearGradientBrush x:Key="LiquidGlassSurfaceBrush" StartPoint="0,0" EndPoint="0,1">
             <GradientStop Color="#30FFFFFF" Offset="0.0" />
             <GradientStop Color="#18FFFFFF" Offset="0.5" />
@@ -34,11 +34,108 @@
             <GradientStop Color="#18FFA850" Offset="1.0" />
         </LinearGradientBrush>
 
+        <!-- Minimal Tinted Mode Brushes (restrained tint, no heavy borders or large enclosing frames) -->
+        <SolidColorBrush x:Key="HudTintedPillBrush" Color="#4C090B12" />
+        <SolidColorBrush x:Key="HudTintedPillBorderBrush" Color="#1AFFFFFF" />
+        <SolidColorBrush x:Key="HudTintedIconCircleBrush" Color="#42080A10" />
+        <SolidColorBrush x:Key="HudTintedPlayBrush" Color="#5C0B0D16" />
+        <SolidColorBrush x:Key="HudTintedPlayBorderBrush" Color="#2CFFFFFF" />
+        <SolidColorBrush x:Key="HudTransparentBrush" Color="#00000000" />
+
         <!-- Flyout Panel Glass Surface -->
         <LinearGradientBrush x:Key="LiquidGlassFlyoutSurfaceBrush" StartPoint="0,0" EndPoint="0,1">
             <GradientStop Color="#E8161622" Offset="0.0" />
             <GradientStop Color="#F00F0F18" Offset="1.0" />
         </LinearGradientBrush>
+
+        <!-- Subtle Hover/Pressed Interaction Style (Normal state is empty so resting original pixels stay unchanged) -->
+        <Style x:Key="HudActionButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="UseSystemFocusVisuals" Value="True" />
+            <Setter Property="FocusVisualPrimaryBrush" Value="#D0FFFFFF" />
+            <Setter Property="FocusVisualPrimaryThickness" Value="1.5" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid x:Name="RootGrid">
+                            <VisualStateManager.VisualStateGroups>
+                                <VisualStateGroup x:Name="CommonStates">
+                                    <VisualState x:Name="Normal">
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="HoverOverlay"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="0"
+                                                             Duration="0:0:0.12" />
+                                            <DoubleAnimation Storyboard.TargetName="PressedOverlay"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="0"
+                                                             Duration="0:0:0.08" />
+                                        </Storyboard>
+                                    </VisualState>
+                                    <VisualState x:Name="PointerOver">
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="HoverOverlay"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="1"
+                                                             Duration="0:0:0.10" />
+                                            <DoubleAnimation Storyboard.TargetName="PressedOverlay"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="0"
+                                                             Duration="0:0:0.06" />
+                                        </Storyboard>
+                                    </VisualState>
+                                    <VisualState x:Name="Pressed">
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="HoverOverlay"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="0"
+                                                             Duration="0:0:0.05" />
+                                            <DoubleAnimation Storyboard.TargetName="PressedOverlay"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="1"
+                                                             Duration="0:0:0.05" />
+                                        </Storyboard>
+                                    </VisualState>
+                                    <VisualState x:Name="Disabled">
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="RootGrid"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="0.40"
+                                                             Duration="0:0:0.10" />
+                                        </Storyboard>
+                                    </VisualState>
+                                </VisualStateGroup>
+                            </VisualStateManager.VisualStateGroups>
+
+                            <ContentPresenter x:Name="ContentPresenter"
+                                              Content="{TemplateBinding Content}"
+                                              ContentTemplate="{TemplateBinding ContentTemplate}"
+                                              ContentTransitions="{TemplateBinding ContentTransitions}"
+                                              Padding="{TemplateBinding Padding}"
+                                              HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+
+                            <Border x:Name="HoverOverlay"
+                                    CornerRadius="{TemplateBinding CornerRadius}"
+                                    Background="#1CFFFFFF"
+                                    Opacity="0"
+                                    IsHitTestVisible="False" />
+
+                            <Border x:Name="PressedOverlay"
+                                    CornerRadius="{TemplateBinding CornerRadius}"
+                                    Background="#2EFFFFFF"
+                                    Opacity="0"
+                                    IsHitTestVisible="False" />
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </UserControl.Resources>
 
     <Grid x:Name="PlayerRootGrid" DoubleTapped="OnPlayerRootDoubleTapped">
@@ -54,7 +151,7 @@
               Visibility="{x:Bind ViewModel.IsControlsVisible, Mode=OneWay}">
             <Grid.Background>
                 <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                    <GradientStop Color="#B0020204" Offset="0.0" />
+                    <GradientStop x:Name="TopScrimStop0" Color="#B0020204" Offset="0.0" />
                     <GradientStop Color="#00000000" Offset="1.0" />
                 </LinearGradientBrush>
             </Grid.Background>
@@ -66,9 +163,9 @@
             <Grid.Background>
                 <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
                     <GradientStop Color="#00000000" Offset="0.0" />
-                    <GradientStop Color="#20040408" Offset="0.35" />
-                    <GradientStop Color="#85030306" Offset="0.75" />
-                    <GradientStop Color="#E6020204" Offset="1.0" />
+                    <GradientStop x:Name="BottomScrimStop1" Color="#20040408" Offset="0.35" />
+                    <GradientStop x:Name="BottomScrimStop2" Color="#85030306" Offset="0.75" />
+                    <GradientStop x:Name="BottomScrimStop3" Color="#E6020204" Offset="1.0" />
                 </LinearGradientBrush>
             </Grid.Background>
         </Grid>
@@ -84,12 +181,12 @@
                     Visibility="{x:Bind ViewModel.IsControlsVisible, Mode=OneWay}">
             <Button x:Name="BackButton"
                     Command="{x:Bind ViewModel.BackCommand, Mode=OneWay}"
-                    Padding="0"
-                    Background="Transparent"
-                    BorderThickness="0"
+                    Style="{StaticResource HudActionButtonStyle}"
                     CornerRadius="18"
-                    ToolTipService.ToolTip="Back to Library">
-                <Border Background="{StaticResource LiquidGlassSurfaceBrush}"
+                    ToolTipService.ToolTip="Back to Library"
+                    AutomationProperties.Name="Back">
+                <Border x:Name="BackButtonBorder"
+                        Background="{StaticResource LiquidGlassSurfaceBrush}"
                         BorderBrush="{StaticResource LiquidGlassBorderBrush}"
                         BorderThickness="1"
                         CornerRadius="18"
@@ -103,12 +200,12 @@
 
             <Button x:Name="HomeButton"
                     Command="{x:Bind ViewModel.NavigateHomeCommand, Mode=OneWay}"
-                    Padding="0"
-                    Background="Transparent"
-                    BorderThickness="0"
+                    Style="{StaticResource HudActionButtonStyle}"
                     CornerRadius="18"
-                    ToolTipService.ToolTip="Navigate Home (H)">
-                <Border Background="{StaticResource LiquidGlassSurfaceBrush}"
+                    ToolTipService.ToolTip="Navigate Home (H)"
+                    AutomationProperties.Name="Home">
+                <Border x:Name="HomeButtonBorder"
+                        Background="{StaticResource LiquidGlassSurfaceBrush}"
                         BorderBrush="{StaticResource LiquidGlassBorderBrush}"
                         BorderThickness="1"
                         CornerRadius="18"
@@ -133,13 +230,13 @@
                 <Button Command="{x:Bind ViewModel.PlayPreviousInPlaylistCommand, Mode=OneWay}"
                         Visibility="{x:Bind ViewModel.HasPlaylistQueue, Mode=OneWay}"
                         IsEnabled="{x:Bind ViewModel.HasPreviousInPlaylist, Mode=OneWay}"
+                        Style="{StaticResource HudActionButtonStyle}"
                         Width="48" Height="48"
-                        Padding="0"
-                        Background="Transparent"
-                        BorderThickness="0"
                         CornerRadius="24"
-                        ToolTipService.ToolTip="Previous in Playlist">
-                    <Border Width="48" Height="48"
+                        ToolTipService.ToolTip="Previous in Playlist"
+                        AutomationProperties.Name="Previous in Playlist">
+                    <Border x:Name="PreviousPlaylistBorder"
+                            Width="48" Height="48"
                             CornerRadius="24"
                             Background="{StaticResource LiquidGlassSurfaceBrush}"
                             BorderBrush="{StaticResource LiquidGlassBorderBrush}"
@@ -150,13 +247,13 @@
 
                 <!-- Skip 10s Backward -->
                 <Button Command="{x:Bind ViewModel.SeekBackwardCommand, Mode=OneWay}"
+                        Style="{StaticResource HudActionButtonStyle}"
                         Width="56" Height="56"
-                        Padding="0"
-                        Background="Transparent"
-                        BorderThickness="0"
                         CornerRadius="28"
-                        ToolTipService.ToolTip="Skip 10 Seconds Backward (J)">
-                    <Border Width="56" Height="56"
+                        ToolTipService.ToolTip="Skip 10 Seconds Backward (J)"
+                        AutomationProperties.Name="Skip 10 Seconds Backward">
+                    <Border x:Name="SeekBackwardBorder"
+                            Width="56" Height="56"
                             CornerRadius="28"
                             Background="{StaticResource LiquidGlassSurfaceBrush}"
                             BorderBrush="{StaticResource LiquidGlassBorderBrush}"
@@ -174,20 +271,21 @@
 
                 <!-- Primary Play / Pause Button -->
                 <Button Command="{x:Bind ViewModel.PlayPauseCommand, Mode=OneWay}"
+                        Style="{StaticResource HudActionButtonStyle}"
                         Width="72" Height="72"
-                        Padding="0"
-                        Background="Transparent"
-                        BorderThickness="0"
                         CornerRadius="36"
-                        ToolTipService.ToolTip="Play / Pause (Space)">
+                        ToolTipService.ToolTip="Play / Pause (Space)"
+                        AutomationProperties.Name="Play or Pause">
                     <Grid Width="72" Height="72">
                         <!-- Glass Base -->
-                        <Border CornerRadius="36"
+                        <Border x:Name="PlayPauseSurfaceBorder"
+                                CornerRadius="36"
                                 Background="{StaticResource LiquidGlassSurfaceBrush}"
                                 BorderBrush="{StaticResource LiquidGlassBorderBrush}"
                                 BorderThickness="1.5" />
                         <!-- Subtle Chromatic Rim -->
-                        <Border CornerRadius="36"
+                        <Border x:Name="PlayPauseChromaticRim"
+                                CornerRadius="36"
                                 BorderBrush="{StaticResource LiquidGlassDispersionBrush}"
                                 BorderThickness="1"
                                 Margin="1" />
@@ -203,13 +301,13 @@
 
                 <!-- Skip 10s Forward -->
                 <Button Command="{x:Bind ViewModel.SeekForwardCommand, Mode=OneWay}"
+                        Style="{StaticResource HudActionButtonStyle}"
                         Width="56" Height="56"
-                        Padding="0"
-                        Background="Transparent"
-                        BorderThickness="0"
                         CornerRadius="28"
-                        ToolTipService.ToolTip="Skip 10 Seconds Forward (L)">
-                    <Border Width="56" Height="56"
+                        ToolTipService.ToolTip="Skip 10 Seconds Forward (L)"
+                        AutomationProperties.Name="Skip 10 Seconds Forward">
+                    <Border x:Name="SeekForwardBorder"
+                            Width="56" Height="56"
                             CornerRadius="28"
                             Background="{StaticResource LiquidGlassSurfaceBrush}"
                             BorderBrush="{StaticResource LiquidGlassBorderBrush}"
@@ -225,13 +323,13 @@
                 <Button Command="{x:Bind ViewModel.PlayNextInPlaylistCommand, Mode=OneWay}"
                         Visibility="{x:Bind ViewModel.HasPlaylistQueue, Mode=OneWay}"
                         IsEnabled="{x:Bind ViewModel.HasNextInPlaylist, Mode=OneWay}"
+                        Style="{StaticResource HudActionButtonStyle}"
                         Width="48" Height="48"
-                        Padding="0"
-                        Background="Transparent"
-                        BorderThickness="0"
                         CornerRadius="24"
-                        ToolTipService.ToolTip="Next in Playlist">
-                    <Border Width="48" Height="48"
+                        ToolTipService.ToolTip="Next in Playlist"
+                        AutomationProperties.Name="Next in Playlist">
+                    <Border x:Name="NextPlaylistBorder"
+                            Width="48" Height="48"
                             CornerRadius="24"
                             Background="{StaticResource LiquidGlassSurfaceBrush}"
                             BorderBrush="{StaticResource LiquidGlassBorderBrush}"
@@ -274,14 +372,15 @@
                                    TextTrimming="CharacterEllipsis" />
                     </StackPanel>
 
-                    <!-- Right: Circular Liquid Glass Quick Action Buttons (Volume, Speed, Subtitles, Audio, Fullscreen) -->
+                    <!-- Right: Quick Action Controls (Volume, Speed, Subtitles, Audio, Fullscreen) -->
                     <StackPanel Grid.Column="1"
                                 Orientation="Horizontal"
                                 Spacing="10"
                                 VerticalAlignment="Bottom">
 
                         <!-- I-03: Minimal Volume Control (0-200%) -->
-                        <Border Background="{StaticResource LiquidGlassSurfaceBrush}"
+                        <Border x:Name="VolumeControlBorder"
+                                Background="{StaticResource LiquidGlassSurfaceBrush}"
                                 BorderBrush="{StaticResource LiquidGlassBorderBrush}"
                                 BorderThickness="1"
                                 CornerRadius="20"
@@ -290,8 +389,10 @@
                                 VerticalAlignment="Center">
                             <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                                 <Button Command="{x:Bind ViewModel.ToggleMuteCommand, Mode=OneWay}"
-                                        Width="26" Height="26" Padding="0" Background="Transparent" BorderThickness="0" CornerRadius="13"
-                                        ToolTipService.ToolTip="Mute / Unmute (M)">
+                                        Style="{StaticResource HudActionButtonStyle}"
+                                        Width="26" Height="26" CornerRadius="13"
+                                        ToolTipService.ToolTip="Mute / Unmute (M)"
+                                        AutomationProperties.Name="Mute or Unmute">
                                     <FontIcon Glyph="{x:Bind ViewModel.VolumeGlyph, Mode=OneWay}" FontSize="13" Foreground="#FFFFFF" />
                                 </Button>
                                 <Slider x:Name="VolumeSlider"
@@ -299,7 +400,8 @@
                                         Value="{x:Bind ViewModel.Volume, Mode=TwoWay}"
                                         Width="84" Height="32"
                                         VerticalAlignment="Center"
-                                        ToolTipService.ToolTip="Volume 0–200%">
+                                        ToolTipService.ToolTip="Volume 0–200%"
+                                        AutomationProperties.Name="Volume">
                                     <Slider.Resources>
                                         <SolidColorBrush x:Key="SliderTrackFill" Color="#30FFFFFF" />
                                         <SolidColorBrush x:Key="SliderTrackValueFill" Color="#FFFFFFFF" />
@@ -313,7 +415,8 @@
                         </Border>
 
                         <!-- I-02: Playback Speed Control Pill (0.1x to 2.0x) -->
-                        <Border Background="{StaticResource LiquidGlassSurfaceBrush}"
+                        <Border x:Name="SpeedControlBorder"
+                                Background="{StaticResource LiquidGlassSurfaceBrush}"
                                 BorderBrush="{StaticResource LiquidGlassBorderBrush}"
                                 BorderThickness="1"
                                 CornerRadius="20"
@@ -322,30 +425,34 @@
                                 VerticalAlignment="Center">
                             <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                                 <Button Command="{x:Bind ViewModel.DecreaseSpeedCommand, Mode=OneWay}"
-                                        Width="26" Height="26" Padding="0" Background="Transparent" BorderThickness="0" CornerRadius="13"
-                                        ToolTipService.ToolTip="Decrease speed (-0.1x)">
+                                        Style="{StaticResource HudActionButtonStyle}"
+                                        Width="26" Height="26" CornerRadius="13"
+                                        ToolTipService.ToolTip="Decrease speed (-0.1x)"
+                                        AutomationProperties.Name="Decrease playback speed">
                                     <FontIcon Glyph="&#xE738;" FontSize="10" Foreground="#CCCCCC" />
                                 </Button>
                                 <TextBlock Text="{x:Bind ViewModel.PlaybackRateDisplay, Mode=OneWay}"
                                            FontSize="11" FontWeight="SemiBold" Foreground="#FFFFFF"
                                            VerticalAlignment="Center" Margin="2,0" />
                                 <Button Command="{x:Bind ViewModel.IncreaseSpeedCommand, Mode=OneWay}"
-                                        Width="26" Height="26" Padding="0" Background="Transparent" BorderThickness="0" CornerRadius="13"
-                                        ToolTipService.ToolTip="Increase speed (+0.1x)">
+                                        Style="{StaticResource HudActionButtonStyle}"
+                                        Width="26" Height="26" CornerRadius="13"
+                                        ToolTipService.ToolTip="Increase speed (+0.1x)"
+                                        AutomationProperties.Name="Increase playback speed">
                                     <FontIcon Glyph="&#xE710;" FontSize="10" Foreground="#CCCCCC" />
                                 </Button>
                             </StackPanel>
                         </Border>
 
-                        <!-- Subtitles Button  -->
+                        <!-- Subtitles Button -->
                         <Button Command="{x:Bind ViewModel.ToggleSubtitleMenuCommand, Mode=OneWay}"
+                                Style="{StaticResource HudActionButtonStyle}"
                                 Width="44" Height="44"
-                                Padding="0"
-                                Background="Transparent"
-                                BorderThickness="0"
                                 CornerRadius="22"
-                                ToolTipService.ToolTip="Subtitles">
-                            <Border Width="44" Height="44"
+                                ToolTipService.ToolTip="Subtitles"
+                                AutomationProperties.Name="Subtitles">
+                            <Border x:Name="SubtitleButtonBorder"
+                                    Width="44" Height="44"
                                     CornerRadius="22"
                                     Background="{StaticResource LiquidGlassSurfaceBrush}"
                                     BorderBrush="{StaticResource LiquidGlassBorderBrush}"
@@ -354,15 +461,15 @@
                             </Border>
                         </Button>
 
-                        <!-- Audio Options Button ((((|||))) Waveform / Sound Wave) -->
+                        <!-- Audio Options Button -->
                         <Button Command="{x:Bind ViewModel.ToggleAudioMenuCommand, Mode=OneWay}"
+                                Style="{StaticResource HudActionButtonStyle}"
                                 Width="44" Height="44"
-                                Padding="0"
-                                Background="Transparent"
-                                BorderThickness="0"
                                 CornerRadius="22"
-                                ToolTipService.ToolTip="Audio Options">
-                            <Border Width="44" Height="44"
+                                ToolTipService.ToolTip="Audio Options"
+                                AutomationProperties.Name="Audio Options">
+                            <Border x:Name="AudioButtonBorder"
+                                    Width="44" Height="44"
                                     CornerRadius="22"
                                     Background="{StaticResource LiquidGlassSurfaceBrush}"
                                     BorderBrush="{StaticResource LiquidGlassBorderBrush}"
@@ -371,15 +478,15 @@
                             </Border>
                         </Button>
 
-                        <!-- Fullscreen / PiP Button  -->
+                        <!-- Fullscreen Button -->
                         <Button Command="{x:Bind ViewModel.ToggleFullscreenCommand, Mode=OneWay}"
+                                Style="{StaticResource HudActionButtonStyle}"
                                 Width="44" Height="44"
-                                Padding="0"
-                                Background="Transparent"
-                                BorderThickness="0"
                                 CornerRadius="22"
-                                ToolTipService.ToolTip="Toggle Fullscreen (F)">
-                            <Border Width="44" Height="44"
+                                ToolTipService.ToolTip="Toggle Fullscreen (F)"
+                                AutomationProperties.Name="Toggle Fullscreen">
+                            <Border x:Name="FullscreenButtonBorder"
+                                    Width="44" Height="44"
                                     CornerRadius="22"
                                     Background="{StaticResource LiquidGlassSurfaceBrush}"
                                     BorderBrush="{StaticResource LiquidGlassBorderBrush}"
@@ -404,7 +511,8 @@
                             VerticalAlignment="Center"
                             Height="36"
                             IsThumbToolTipEnabled="False"
-                            ValueChanged="TimelineSlider_ValueChanged">
+                            ValueChanged="TimelineSlider_ValueChanged"
+                            AutomationProperties.Name="Seek timeline">
                         <Slider.Resources>
                             <!-- Sleek Liquid Glass White Track & Thumb Colors -->
                             <SolidColorBrush x:Key="SliderTrackFill" Color="#40FFFFFF" />
@@ -433,8 +541,11 @@
 
                         <!-- Info Pill -->
                         <Button Command="{x:Bind ViewModel.ToggleInfoCommand, Mode=OneWay}"
-                                Padding="0" Background="Transparent" BorderThickness="0" CornerRadius="18">
-                            <Border Background="{StaticResource LiquidGlassSurfaceBrush}"
+                                Style="{StaticResource HudActionButtonStyle}"
+                                CornerRadius="18"
+                                AutomationProperties.Name="Info">
+                            <Border x:Name="InfoButtonBorder"
+                                    Background="{StaticResource LiquidGlassSurfaceBrush}"
                                     BorderBrush="{StaticResource LiquidGlassBorderBrush}"
                                     BorderThickness="1"
                                     CornerRadius="18"
@@ -445,8 +556,11 @@
 
                         <!-- InSight Pill -->
                         <Button Command="{x:Bind ViewModel.ToggleInfoCommand, Mode=OneWay}"
-                                Padding="0" Background="Transparent" BorderThickness="0" CornerRadius="18">
-                            <Border Background="{StaticResource LiquidGlassSurfaceBrush}"
+                                Style="{StaticResource HudActionButtonStyle}"
+                                CornerRadius="18"
+                                AutomationProperties.Name="InSight">
+                            <Border x:Name="InSightButtonBorder"
+                                    Background="{StaticResource LiquidGlassSurfaceBrush}"
                                     BorderBrush="{StaticResource LiquidGlassBorderBrush}"
                                     BorderThickness="1"
                                     CornerRadius="18"
@@ -457,8 +571,11 @@
 
                         <!-- Continue Watching / Return to Details Pill -->
                         <Button Command="{x:Bind ViewModel.BackCommand, Mode=OneWay}"
-                                Padding="0" Background="Transparent" BorderThickness="0" CornerRadius="18">
-                            <Border Background="{StaticResource LiquidGlassSurfaceBrush}"
+                                Style="{StaticResource HudActionButtonStyle}"
+                                CornerRadius="18"
+                                AutomationProperties.Name="Continue Watching">
+                            <Border x:Name="ContinueWatchingButtonBorder"
+                                    Background="{StaticResource LiquidGlassSurfaceBrush}"
                                     BorderBrush="{StaticResource LiquidGlassBorderBrush}"
                                     BorderThickness="1"
                                     CornerRadius="18"

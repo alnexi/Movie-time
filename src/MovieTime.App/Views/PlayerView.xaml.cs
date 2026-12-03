@@ -1,14 +1,18 @@
 using System;
+using System.ComponentModel;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using MovieTime.App.Services;
 using MovieTime.App.ViewModels;
 using MovieTime.Core.Playback;
+using MovieTime.Core.Theme;
 using Windows.System;
+using Windows.UI;
 
 namespace MovieTime.App.Views;
 
@@ -18,6 +22,7 @@ namespace MovieTime.App.Views;
 public sealed partial class PlayerView : UserControl
 {
     private readonly DispatcherTimer _subtitleMenuCloseTimer;
+    private PlayerViewModel? _subscribedViewModel;
     private bool _isUserDraggingSlider;
     private bool _isUserDraggingVolumeSlider;
     private Windows.Foundation.Point? _lastMousePointerPosition;
@@ -130,11 +135,146 @@ public sealed partial class PlayerView : UserControl
     {
         if (d is PlayerView view)
         {
+            view.DetachViewModelEvents();
             view.DataContext = e.NewValue;
+            if (e.NewValue is PlayerViewModel nextVm)
+            {
+                view.AttachViewModelEvents(nextVm);
+                view.ApplyHudAppearance(nextVm.HudAppearance);
+            }
             if (view.Visibility == Visibility.Visible)
             {
                 view.ResetInactivityTimer();
             }
+        }
+    }
+
+    private void AttachViewModelEvents(PlayerViewModel viewModel)
+    {
+        if (ReferenceEquals(_subscribedViewModel, viewModel))
+        {
+            return;
+        }
+
+        DetachViewModelEvents();
+        _subscribedViewModel = viewModel;
+        _subscribedViewModel.PropertyChanged += OnSubscribedViewModelPropertyChanged;
+    }
+
+    private void DetachViewModelEvents()
+    {
+        if (_subscribedViewModel != null)
+        {
+            _subscribedViewModel.PropertyChanged -= OnSubscribedViewModelPropertyChanged;
+            _subscribedViewModel = null;
+        }
+    }
+
+    private void OnSubscribedViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (sender is PlayerViewModel vm &&
+            string.Equals(e.PropertyName, nameof(PlayerViewModel.HudAppearance), StringComparison.Ordinal))
+        {
+            if (DispatcherQueue != null && !DispatcherQueue.HasThreadAccess)
+            {
+                DispatcherQueue.TryEnqueue(() => ApplyHudAppearance(vm.HudAppearance));
+            }
+            else
+            {
+                ApplyHudAppearance(vm.HudAppearance);
+            }
+        }
+    }
+
+    private void ApplyHudAppearance(PlayerHudAppearance appearance)
+    {
+        if (BackButtonBorder == null || HomeButtonBorder == null || PlayPauseSurfaceBorder == null || VolumeControlBorder == null)
+        {
+            return;
+        }
+
+        bool isTransparent = PlayerHudAppearanceHelper.Sanitize(appearance) == PlayerHudAppearance.Transparent;
+        var transparentBrush = this.Resources["HudTransparentBrush"] as Brush ?? new SolidColorBrush(Color.FromArgb(0, 0, 0, 0));
+
+        if (isTransparent)
+        {
+            // Transparent mode restores River's exact original Liquid Glass HUD surfaces and vignettes.
+            var origSurface = this.Resources["LiquidGlassSurfaceBrush"] as Brush;
+            var origBorder = this.Resources["LiquidGlassBorderBrush"] as Brush;
+            var borderOne = new Thickness(1);
+
+            foreach (var pill in new[]
+            {
+                BackButtonBorder, HomeButtonBorder, VolumeControlBorder, SpeedControlBorder,
+                InfoButtonBorder, InSightButtonBorder, ContinueWatchingButtonBorder,
+                PreviousPlaylistBorder, SeekBackwardBorder, SeekForwardBorder, NextPlaylistBorder,
+                SubtitleButtonBorder, AudioButtonBorder, FullscreenButtonBorder
+            })
+            {
+                if (pill == null) continue;
+                pill.Background = origSurface;
+                pill.BorderBrush = origBorder;
+                pill.BorderThickness = borderOne;
+            }
+
+            PlayPauseSurfaceBorder.Background = origSurface;
+            PlayPauseSurfaceBorder.BorderBrush = origBorder;
+            PlayPauseSurfaceBorder.BorderThickness = new Thickness(1.5);
+            if (PlayPauseChromaticRim != null)
+            {
+                PlayPauseChromaticRim.Visibility = Visibility.Visible;
+            }
+
+            TopScrimStop0.Color = Color.FromArgb(0xB0, 0x02, 0x02, 0x04);
+            BottomScrimStop1.Color = Color.FromArgb(0x20, 0x04, 0x04, 0x08);
+            BottomScrimStop2.Color = Color.FromArgb(0x85, 0x03, 0x03, 0x06);
+            BottomScrimStop3.Color = Color.FromArgb(0xE6, 0x02, 0x02, 0x04);
+        }
+        else
+        {
+            // Tinted mode keeps the exact same HUD layout with minimal unringed icons and subtle dark tint.
+            var pillTint = this.Resources["HudTintedPillBrush"] as Brush;
+            var pillBorder = this.Resources["HudTintedPillBorderBrush"] as Brush;
+            var iconTint = this.Resources["HudTintedIconCircleBrush"] as Brush;
+            var borderOne = new Thickness(1);
+            var borderZero = new Thickness(0);
+
+            foreach (var pill in new[]
+            {
+                BackButtonBorder, HomeButtonBorder, VolumeControlBorder, SpeedControlBorder,
+                InfoButtonBorder, InSightButtonBorder, ContinueWatchingButtonBorder
+            })
+            {
+                if (pill == null) continue;
+                pill.Background = pillTint;
+                pill.BorderBrush = pillBorder;
+                pill.BorderThickness = borderOne;
+            }
+
+            foreach (var iconCircle in new[]
+            {
+                PreviousPlaylistBorder, SeekBackwardBorder, SeekForwardBorder, NextPlaylistBorder,
+                SubtitleButtonBorder, AudioButtonBorder, FullscreenButtonBorder
+            })
+            {
+                if (iconCircle == null) continue;
+                iconCircle.Background = iconTint;
+                iconCircle.BorderBrush = transparentBrush;
+                iconCircle.BorderThickness = borderZero;
+            }
+
+            PlayPauseSurfaceBorder.Background = this.Resources["HudTintedPlayBrush"] as Brush;
+            PlayPauseSurfaceBorder.BorderBrush = this.Resources["HudTintedPlayBorderBrush"] as Brush;
+            PlayPauseSurfaceBorder.BorderThickness = borderOne;
+            if (PlayPauseChromaticRim != null)
+            {
+                PlayPauseChromaticRim.Visibility = Visibility.Collapsed;
+            }
+
+            TopScrimStop0.Color = Color.FromArgb(0xBC, 0x02, 0x02, 0x06);
+            BottomScrimStop1.Color = Color.FromArgb(0x2A, 0x03, 0x03, 0x08);
+            BottomScrimStop2.Color = Color.FromArgb(0x8E, 0x02, 0x02, 0x06);
+            BottomScrimStop3.Color = Color.FromArgb(0xEB, 0x02, 0x02, 0x05);
         }
     }
 
@@ -265,6 +405,12 @@ public sealed partial class PlayerView : UserControl
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
+        if (ViewModel != null)
+        {
+            AttachViewModelEvents(ViewModel);
+            ApplyHudAppearance(ViewModel.HudAppearance);
+        }
+
         if (this.Visibility == Visibility.Visible)
         {
             EnsureVideoSurfaceAttached();
@@ -276,6 +422,7 @@ public sealed partial class PlayerView : UserControl
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
+        DetachViewModelEvents();
         _isUserDraggingSlider = false;
         _isUserDraggingVolumeSlider = false;
         _lastMousePointerPosition = null;
@@ -287,6 +434,11 @@ public sealed partial class PlayerView : UserControl
     {
         if (this.Visibility == Visibility.Visible)
         {
+            if (ViewModel != null)
+            {
+                AttachViewModelEvents(ViewModel);
+                ApplyHudAppearance(ViewModel.HudAppearance);
+            }
             _lastMousePointerPosition = null;
             ResetInactivityTimer();
         }
@@ -364,6 +516,8 @@ public sealed partial class PlayerView : UserControl
         {
             if (element is Button || element is Slider || element is TextBox ||
                 element is ToggleButton || element is ItemsControl ||
+                element == VolumeControlBorder || element == SpeedControlBorder ||
+                element == TimelineContainer ||
                 element == SubtitleMenuPanel || element == AudioMenuPanel ||
                 element == InfoPanel)
             {
