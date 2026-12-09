@@ -5,7 +5,11 @@
 
 [CmdletBinding()]
 param(
-    [switch]$SkipAppPublish = $false
+    [switch]$SkipAppPublish = $false,
+    [string]$ProductVersion = '',
+    [string]$SourceCommit = '',
+    [string]$ArtifactDirectory = '',
+    [string]$ArtifactFileName = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -28,6 +32,41 @@ $payloadZip = Join-Path $scriptRoot 'src\MovieTime.Installer\RiverPayload.zip'
 
 $desktopDir = Join-Path $env:USERPROFILE 'Desktop\River Installer'
 $finalInstallerPath = Join-Path $desktopDir 'River-Setup-x64.exe'
+$versionProperties = @()
+
+if (-not [string]::IsNullOrWhiteSpace($ProductVersion)) {
+    if ($ProductVersion -notmatch '^\d+\.\d+\.\d+-beta\.\d+$') {
+        throw "ProductVersion must use River's MAJOR.MINOR.PATCH-beta.N format; got '$ProductVersion'."
+    }
+
+    $numericVersion = $ProductVersion.Split('-')[0]
+    $informationalVersion = $ProductVersion
+    if (-not [string]::IsNullOrWhiteSpace($SourceCommit)) {
+        if ($SourceCommit -notmatch '^[0-9a-fA-F]{40}$') {
+            throw 'SourceCommit must be a full 40-character Git commit hash.'
+        }
+        $informationalVersion = "$ProductVersion+source.$SourceCommit"
+    }
+
+    $versionProperties = @(
+        "-p:Version=$ProductVersion",
+        "-p:AssemblyVersion=$numericVersion.0",
+        "-p:FileVersion=$numericVersion.0",
+        "-p:InformationalVersion=$informationalVersion",
+        '-p:IncludeSourceRevisionInInformationalVersion=false'
+    )
+} elseif (-not [string]::IsNullOrWhiteSpace($SourceCommit)) {
+    throw 'SourceCommit can only be supplied together with ProductVersion.'
+}
+
+if ([string]::IsNullOrWhiteSpace($ArtifactDirectory) -xor [string]::IsNullOrWhiteSpace($ArtifactFileName)) {
+    throw 'ArtifactDirectory and ArtifactFileName must be supplied together.'
+}
+if (-not [string]::IsNullOrWhiteSpace($ArtifactFileName) -and
+    ([System.IO.Path]::GetFileName($ArtifactFileName) -ne $ArtifactFileName -or
+     [System.IO.Path]::GetExtension($ArtifactFileName) -ne '.exe')) {
+    throw 'ArtifactFileName must be a plain .exe filename.'
+}
 
 # 1. Publish River App (Self-Contained win-x64)
 if (-not $SkipAppPublish -or -not (Test-Path $appPublishDir)) {
@@ -37,7 +76,14 @@ if (-not $SkipAppPublish -or -not (Test-Path $appPublishDir)) {
         Remove-Item -Recurse -Force $appPublishDir -ErrorAction SilentlyContinue
     }
 
-    & dotnet publish $appProject -c Release -r win-x64 --self-contained true -p:Platform=x64 -o $appPublishDir
+    $appPublishArguments = @(
+        $appProject,
+        '-c', 'Release',
+        '-r', 'win-x64',
+        '--self-contained', 'true',
+        '-p:Platform=x64'
+    ) + $versionProperties + @('-o', $appPublishDir)
+    & dotnet publish @appPublishArguments
     if ($LASTEXITCODE -ne 0) {
         Write-Error 'Failed to publish MovieTime.App'
         exit 1
@@ -45,6 +91,25 @@ if (-not $SkipAppPublish -or -not (Test-Path $appPublishDir)) {
 } else {
     Write-Host ''
     Write-Host "[Step 1/5] Skipping River App publish (using existing $appPublishDir)..." -ForegroundColor Yellow
+}
+
+if (-not [string]::IsNullOrWhiteSpace($ProductVersion)) {
+    $appExecutable = Join-Path $appPublishDir 'MovieTime.App.exe'
+    if (-not (Test-Path $appExecutable)) {
+        Write-Error "Expected app binary not found at $appExecutable"
+        exit 1
+    }
+
+    $expectedInformationalVersion = $ProductVersion
+    if (-not [string]::IsNullOrWhiteSpace($SourceCommit)) {
+        $expectedInformationalVersion = "$ProductVersion+source.$SourceCommit"
+    }
+    $appProductVersion = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($appExecutable).ProductVersion
+    if ($appProductVersion -ne $expectedInformationalVersion) {
+        Write-Error "App version metadata mismatch. Expected '$expectedInformationalVersion', found '$appProductVersion'."
+        exit 1
+    }
+    Write-Host "App version metadata verified: $appProductVersion" -ForegroundColor Green
 }
 
 # 2. Package App Payload into RiverPayload.zip
@@ -74,7 +139,17 @@ if (Test-Path $installerPublishDir) {
     Remove-Item -Recurse -Force $installerPublishDir -ErrorAction SilentlyContinue
 }
 
-& dotnet publish $installerProject -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o $installerPublishDir
+$installerPublishArguments = @(
+    $installerProject,
+    '-c', 'Release',
+    '-r', 'win-x64',
+    '--self-contained', 'true',
+    '-p:Platform=x64',
+    '-p:PublishSingleFile=true',
+    '-p:IncludeNativeLibrariesForSelfExtract=true',
+    '-p:EnableCompressionInSingleFile=true'
+) + $versionProperties + @('-o', $installerPublishDir)
+& dotnet publish @installerPublishArguments
 if ($LASTEXITCODE -ne 0) {
     Write-Error 'Failed to publish MovieTime.Installer'
     exit 1
@@ -84,6 +159,15 @@ $generatedExe = Join-Path $installerPublishDir 'River-Setup-x64.exe'
 if (-not (Test-Path $generatedExe)) {
     Write-Error "Expected installer binary not found at $generatedExe"
     exit 1
+}
+
+if (-not [string]::IsNullOrWhiteSpace($ProductVersion)) {
+    $installerProductVersion = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($generatedExe).ProductVersion
+    if ($installerProductVersion -ne $expectedInformationalVersion) {
+        Write-Error "Installer version metadata mismatch. Expected '$expectedInformationalVersion', found '$installerProductVersion'."
+        exit 1
+    }
+    Write-Host "Installer version metadata verified: $installerProductVersion" -ForegroundColor Green
 }
 
 $exeItem = Get-Item $generatedExe
@@ -131,6 +215,33 @@ $finalChecksumPath = Join-Path $desktopDir 'River-Setup-x64.exe.sha256'
 [System.IO.File]::WriteAllText($publishChecksumPath, "$checksumLine`n", [System.Text.UTF8Encoding]::new($false))
 [System.IO.File]::WriteAllText($finalChecksumPath, "$checksumLine`n", [System.Text.UTF8Encoding]::new($false))
 
+$artifactPath = $null
+$artifactChecksumPath = $null
+$artifactHash = $null
+$artifactSizeMb = $null
+if (-not [string]::IsNullOrWhiteSpace($ArtifactDirectory)) {
+    if (-not (Test-Path $ArtifactDirectory)) {
+        New-Item -ItemType Directory -Path $ArtifactDirectory -Force | Out-Null
+    }
+
+    $artifactPath = Join-Path $ArtifactDirectory $ArtifactFileName
+    $artifactChecksumPath = "$artifactPath.sha256"
+    Copy-Item -Path $generatedExe -Destination $artifactPath -Force
+
+    $artifactItem = Get-Item $artifactPath
+    $artifactHash = (Get-FileHash -Path $artifactPath -Algorithm SHA256).Hash
+    if ($artifactItem.Length -le 0 -or $artifactHash -ne $sourceHash) {
+        Write-Error 'Validation failed: Beta artifact is empty or its SHA-256 does not match the generated installer.'
+        exit 1
+    }
+
+    $artifactChecksumLine = "$($artifactHash.ToLowerInvariant())  $ArtifactFileName"
+    [System.IO.File]::WriteAllText($artifactChecksumPath, "$artifactChecksumLine`n", [System.Text.UTF8Encoding]::new($false))
+    $artifactSizeMb = [math]::Round(($artifactItem.Length / 1048576), 2)
+    Write-Host "Beta artifact created: $artifactPath" -ForegroundColor Green
+    Write-Host "Beta artifact SHA-256: $artifactHash" -ForegroundColor Green
+}
+
 $sw.Stop()
 
 $destSizeMb = [math]::Round(($destItem.Length / 1048576), 2)
@@ -144,6 +255,12 @@ Write-Host "Final File:     $finalInstallerPath" -ForegroundColor White
 Write-Host "Checksum Asset: $finalChecksumPath" -ForegroundColor White
 Write-Host "File Size:      $destSizeMb MB" -ForegroundColor White
 Write-Host "SHA-256:        $destHash" -ForegroundColor White
+if ($artifactPath) {
+    Write-Host "Beta Artifact:  $artifactPath" -ForegroundColor White
+    Write-Host "Beta Checksum:  $artifactChecksumPath" -ForegroundColor White
+    Write-Host "Beta File Size: $artifactSizeMb MB" -ForegroundColor White
+    Write-Host "Beta SHA-256:   $artifactHash" -ForegroundColor White
+}
 Write-Host "Build Time:     $elapsedSec seconds" -ForegroundColor White
 Write-Host '======================================================================' -ForegroundColor Green
 Write-Host ''

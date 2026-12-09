@@ -1,7 +1,10 @@
 using System;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using MovieTime.App.Common;
+using MovieTime.App.Services;
 using MovieTime.App.ViewModels;
 
 namespace MovieTime.App;
@@ -21,6 +24,10 @@ public sealed partial class MainWindow : Window
     public PlaylistsViewModel PlaylistsViewModel { get; }
     public PlayerViewModel PlayerViewModel { get; }
     public UpdateNotificationViewModel? UpdateNotificationViewModel { get; }
+
+    private readonly PlaybackWindowRegistry<PlaybackWindow> _playbackWindows = new();
+    private readonly System.Collections.Generic.List<System.Threading.Tasks.Task> _playbackWindowCleanupTasks = new();
+    private bool _isClosingPlaybackWindows;
 
     /// <summary>
     /// Legacy alias for backward compatibility.
@@ -389,6 +396,11 @@ public sealed partial class MainWindow : Window
 
     public void NavigateToPlayer(string filePath, int? movieId = null, int? episodeId = null)
     {
+        if (TryRouteToPlaybackWindow(filePath, movieId, episodeId))
+        {
+            return;
+        }
+
         App.Logger?.LogInformation("NavigateToPlayer start: Collapsing views...");
         DismissHomeMenus();
         MainHomeView.Visibility = Visibility.Collapsed;
@@ -414,6 +426,11 @@ public sealed partial class MainWindow : Window
 
     public void NavigateToPlayerWithPlaylist(string filePath, int? movieId, System.Collections.Generic.List<(string FilePath, int? MovieId, string Title)> queue, int startIndex)
     {
+        if (TryRouteToPlaybackWindow(filePath, movieId, null, queue, startIndex))
+        {
+            return;
+        }
+
         ExitPlayerMode();
         MainHomeView.Visibility = Visibility.Collapsed;
         MainMoviesView.Visibility = Visibility.Collapsed;
@@ -429,6 +446,136 @@ public sealed partial class MainWindow : Window
         MainPlayerView.EnsureVideoSurfaceAttached();
 
         _ = PlayerViewModel.InitializeWithPlaylistAsync(filePath, movieId, queue, startIndex);
+    }
+
+    private bool TryRouteToPlaybackWindow(
+        string filePath,
+        int? movieId,
+        int? episodeId,
+        System.Collections.Generic.List<(string FilePath, int? MovieId, string Title)>? queue = null,
+        int startIndex = 0)
+    {
+        if (string.IsNullOrWhiteSpace(filePath))
+        {
+            return false;
+        }
+
+        if (_playbackWindows.TryGet(filePath, out var existingWindow) && existingWindow != null)
+        {
+            existingWindow.Activate();
+            return true;
+        }
+
+        if (MainPlayerView.Visibility == Visibility.Visible &&
+            !PlayerViewModel.HasError &&
+            PlaybackWindowRegistry<PlaybackWindow>.PathsEqual(PlayerViewModel.FilePath, filePath))
+        {
+            Activate();
+            return true;
+        }
+
+        bool embeddedPlaybackOpen = MainPlayerView.Visibility == Visibility.Visible &&
+            !PlayerViewModel.HasError &&
+            !string.IsNullOrWhiteSpace(PlayerViewModel.FilePath);
+        if (!embeddedPlaybackOpen && _playbackWindows.Count == 0)
+        {
+            return false;
+        }
+
+        if (!_isClosingPlaybackWindows)
+        {
+            OpenPlaybackWindow(filePath, movieId, episodeId, queue, startIndex);
+        }
+
+        return true;
+    }
+
+    private void OpenPlaybackWindow(
+        string filePath,
+        int? movieId,
+        int? episodeId,
+        System.Collections.Generic.List<(string FilePath, int? MovieId, string Title)>? queue,
+        int startIndex)
+    {
+        VlcPlayerService? playerService = null;
+        PlayerViewModel? playerViewModel = null;
+        PlaybackWindow? playbackWindow = null;
+
+        try
+        {
+            var services = App.Current.Services;
+            playerService = ActivatorUtilities.CreateInstance<VlcPlayerService>(services);
+            // Secondary windows may override HUD appearance without changing the global preference.
+            playerViewModel = ActivatorUtilities.CreateInstance<PlayerViewModel>(services, playerService, true);
+            playbackWindow = new PlaybackWindow(filePath, playerViewModel, playerService, OnPlaybackWindowClosed);
+
+            if (!_playbackWindows.TryAdd(filePath, playbackWindow))
+            {
+                _ = playbackWindow.CloseAndWaitAsync();
+                if (_playbackWindows.TryGet(filePath, out var existingWindow) && existingWindow != null)
+                {
+                    existingWindow.Activate();
+                }
+                return;
+            }
+
+            playbackWindow.Activate();
+            playbackWindow.StartPlayback(filePath, movieId, episodeId, queue, startIndex);
+        }
+        catch (Exception ex)
+        {
+            App.Logger?.LogError(ex, "Failed to open a secondary playback window for '{Path}'.", filePath);
+            if (playbackWindow != null)
+            {
+                _playbackWindows.Remove(filePath, playbackWindow);
+                _ = playbackWindow.CloseAndWaitAsync();
+            }
+            else
+            {
+                playerViewModel?.Dispose();
+                playerService?.Dispose();
+            }
+        }
+    }
+
+    private void OnPlaybackWindowClosed(PlaybackWindow playbackWindow)
+    {
+        _playbackWindows.Remove(playbackWindow.FilePath, playbackWindow);
+        var cleanupTask = playbackWindow.CleanupTask;
+        _playbackWindowCleanupTasks.Add(cleanupTask);
+        _ = cleanupTask.ContinueWith(_ =>
+        {
+            DispatcherQueue.TryEnqueue(() => _playbackWindowCleanupTasks.Remove(cleanupTask));
+        }, System.Threading.Tasks.TaskScheduler.Default);
+    }
+
+    public async System.Threading.Tasks.Task ClosePlaybackWindowsAsync()
+    {
+        _isClosingPlaybackWindows = true;
+        foreach (var playbackWindow in _playbackWindows.Snapshot())
+        {
+            try
+            {
+                await playbackWindow.CloseAndWaitAsync();
+            }
+            catch (Exception ex)
+            {
+                App.Logger?.LogWarning(ex, "Failed to close a secondary playback window during application shutdown.");
+            }
+        }
+
+        var pendingCleanupTasks = _playbackWindowCleanupTasks.ToArray();
+        if (pendingCleanupTasks.Length > 0)
+        {
+            try
+            {
+                await System.Threading.Tasks.Task.WhenAll(pendingCleanupTasks);
+            }
+            catch (Exception ex)
+            {
+                App.Logger?.LogWarning(ex, "Failed while waiting for secondary player cleanup during application shutdown.");
+            }
+        }
     }
 
     private void OnMainWindowKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)

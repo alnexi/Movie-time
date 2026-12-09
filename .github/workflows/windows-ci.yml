@@ -1,0 +1,261 @@
+name: River Phase 1 Windows x64 CI
+
+on:
+  push:
+    branches:
+      - feature/river-1.6.0-beta.1-phase1-prep
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: river-phase1-ci-${{ github.event.pull_request.head.ref || github.ref }}
+  cancel-in-progress: true
+
+env:
+  VALIDATED_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+
+jobs:
+  build:
+    name: Solution builds (Debug and Release x64)
+    if: >-
+      (github.event_name != 'pull_request' ||
+        (github.event.pull_request.head.ref == 'feature/river-1.6.0-beta.1-phase1-prep' &&
+         github.event.pull_request.head.repo.full_name == github.repository)) &&
+      (github.event_name != 'workflow_dispatch' ||
+        github.ref == 'refs/heads/feature/river-1.6.0-beta.1-phase1-prep')
+    runs-on: windows-latest
+    timeout-minutes: 75
+    steps:
+      - name: Check out validated commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.VALIDATED_SHA }}
+
+      - name: Set up .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore solution
+        id: restore
+        shell: pwsh
+        run: |
+          $logDirectory = Join-Path $env:RUNNER_TEMP 'river-ci-logs'
+          New-Item -ItemType Directory -Path $logDirectory -Force | Out-Null
+          dotnet restore MovieTime.sln -p:Platform=x64 2>&1 |
+            Tee-Object -FilePath (Join-Path $logDirectory 'restore-build.log')
+          $exitCode = $LASTEXITCODE
+          Set-Content -Path (Join-Path $logDirectory 'restore-build.exitcode') -Value $exitCode
+          if ($exitCode -ne 0) { exit $exitCode }
+
+      - name: Build Debug x64
+        id: debug_build
+        if: steps.restore.outcome == 'success'
+        shell: pwsh
+        run: |
+          $logDirectory = Join-Path $env:RUNNER_TEMP 'river-ci-logs'
+          dotnet build MovieTime.sln --configuration Debug -p:Platform=x64 --no-restore 2>&1 |
+            Tee-Object -FilePath (Join-Path $logDirectory 'debug-build.log')
+          $exitCode = $LASTEXITCODE
+          Set-Content -Path (Join-Path $logDirectory 'debug-build.exitcode') -Value $exitCode
+          if ($exitCode -ne 0) { exit $exitCode }
+
+      - name: Build Release x64
+        id: release_build
+        if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $logDirectory = Join-Path $env:RUNNER_TEMP 'river-ci-logs'
+          dotnet build MovieTime.sln --configuration Release -p:Platform=x64 --no-restore 2>&1 |
+            Tee-Object -FilePath (Join-Path $logDirectory 'release-build.log')
+          $exitCode = $LASTEXITCODE
+          Set-Content -Path (Join-Path $logDirectory 'release-build.exitcode') -Value $exitCode
+          if ($exitCode -ne 0) { exit $exitCode }
+
+      - name: Summarize build results
+        if: always()
+        shell: pwsh
+        env:
+          RESTORE_OUTCOME: ${{ steps.restore.outcome }}
+          DEBUG_OUTCOME: ${{ steps.debug_build.outcome }}
+          RELEASE_OUTCOME: ${{ steps.release_build.outcome }}
+        run: |
+          $summary = $env:GITHUB_STEP_SUMMARY
+          Add-Content -Path $summary -Value '### Solution build results (x64)'
+          Add-Content -Path $summary -Value ''
+          Add-Content -Path $summary -Value '| Stage | Result | Exit code | Warnings | Errors |'
+          Add-Content -Path $summary -Value '|---|---|---:|---:|---:|'
+          $logDirectory = Join-Path $env:RUNNER_TEMP 'river-ci-logs'
+          foreach ($stage in @(
+            @{ Name = 'Restore'; Outcome = $env:RESTORE_OUTCOME; Log = 'restore-build.log'; Code = 'restore-build.exitcode' },
+            @{ Name = 'Debug x64'; Outcome = $env:DEBUG_OUTCOME; Log = 'debug-build.log'; Code = 'debug-build.exitcode' },
+            @{ Name = 'Release x64'; Outcome = $env:RELEASE_OUTCOME; Log = 'release-build.log'; Code = 'release-build.exitcode' }
+          )) {
+            $codePath = Join-Path $logDirectory $stage.Code
+            $logPath = Join-Path $logDirectory $stage.Log
+            $exitCode = if (Test-Path $codePath) { (Get-Content $codePath -Raw).Trim() } else { 'n/a' }
+            $warnings = 'n/a'
+            $errors = 'n/a'
+            if (Test-Path $logPath) {
+              $text = Get-Content $logPath -Raw
+              $warningMatch = [regex]::Match($text, '(?m)^\s*(\d+)\s+Warning\(s\)\s*$')
+              $errorMatch = [regex]::Match($text, '(?m)^\s*(\d+)\s+Error\(s\)\s*$')
+              if ($warningMatch.Success) { $warnings = $warningMatch.Groups[1].Value }
+              if ($errorMatch.Success) { $errors = $errorMatch.Groups[1].Value }
+            }
+            Add-Content -Path $summary -Value "| $($stage.Name) | $($stage.Outcome) | $exitCode | $warnings | $errors |"
+          }
+
+      - name: Upload build logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: river-phase1-build-logs
+          path: ${{ runner.temp }}/river-ci-logs
+          if-no-files-found: warn
+          retention-days: 14
+
+  tests:
+    name: Full tests and installer prerequisites
+    if: >-
+      (github.event_name != 'pull_request' ||
+        (github.event.pull_request.head.ref == 'feature/river-1.6.0-beta.1-phase1-prep' &&
+         github.event.pull_request.head.repo.full_name == github.repository)) &&
+      (github.event_name != 'workflow_dispatch' ||
+        github.ref == 'refs/heads/feature/river-1.6.0-beta.1-phase1-prep')
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out validated commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.VALIDATED_SHA }}
+
+      - name: Set up .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore solution
+        id: restore
+        shell: pwsh
+        run: |
+          $logDirectory = Join-Path $env:RUNNER_TEMP 'river-ci-logs'
+          New-Item -ItemType Directory -Path $logDirectory -Force | Out-Null
+          dotnet restore MovieTime.sln -p:Platform=x64 2>&1 |
+            Tee-Object -FilePath (Join-Path $logDirectory 'restore-tests.log')
+          $exitCode = $LASTEXITCODE
+          Set-Content -Path (Join-Path $logDirectory 'restore-tests.exitcode') -Value $exitCode
+          if ($exitCode -ne 0) { exit $exitCode }
+
+      - name: Build isolated installer prerequisites for InstallerTests
+        id: installer_prereq
+        if: steps.restore.outcome == 'success'
+        shell: pwsh
+        env:
+          VALIDATED_SHA: ${{ env.VALIDATED_SHA }}
+        run: |
+          $logDirectory = Join-Path $env:RUNNER_TEMP 'river-ci-logs'
+          $installerDirectory = Join-Path $env:USERPROFILE 'Desktop\River Installer'
+          $installerPath = Join-Path $installerDirectory 'River-Setup-x64.exe'
+          $checksumPath = "$installerPath.sha256"
+          if ((Test-Path $installerPath) -or (Test-Path $checksumPath)) {
+            throw "Refusing to overwrite a pre-existing installer test output under '$installerDirectory'."
+          }
+
+          $logPath = Join-Path $logDirectory 'installer-prerequisites.log'
+          $exitCode = 0
+          try {
+            & .\build-installer.ps1 `
+              -ProductVersion '1.6.0-beta.1' `
+              -SourceCommit $env:VALIDATED_SHA *>&1 |
+              Tee-Object -FilePath $logPath
+            if ($LASTEXITCODE -ne 0) { $exitCode = $LASTEXITCODE }
+          } catch {
+            $_ | Out-String | Add-Content -Path $logPath
+            $exitCode = 1
+          }
+
+          if ($exitCode -eq 0 -and ((-not (Test-Path $installerPath)) -or (-not (Test-Path $checksumPath)))) {
+            'Installer build did not produce both the test executable and checksum.' | Add-Content -Path $logPath
+            $exitCode = 1
+          }
+          Set-Content -Path (Join-Path $logDirectory 'installer-prerequisites.exitcode') -Value $exitCode
+          if ($exitCode -ne 0) { exit $exitCode }
+
+      - name: Run full test suite
+        id: full_tests
+        if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $logDirectory = Join-Path $env:RUNNER_TEMP 'river-ci-logs'
+          dotnet test tests/MovieTime.Tests/MovieTime.Tests.csproj `
+            --configuration Release `
+            -p:Platform=x64 `
+            --no-restore `
+            --logger 'console;verbosity=normal' `
+            --logger 'trx;LogFileName=tests.trx' 2>&1 |
+            Tee-Object -FilePath (Join-Path $logDirectory 'full-tests.log')
+          $exitCode = $LASTEXITCODE
+          Set-Content -Path (Join-Path $logDirectory 'full-tests.exitcode') -Value $exitCode
+          if ($exitCode -ne 0) { exit $exitCode }
+
+      - name: Summarize tests and installer tests
+        if: always()
+        shell: pwsh
+        env:
+          RESTORE_OUTCOME: ${{ steps.restore.outcome }}
+          INSTALLER_OUTCOME: ${{ steps.installer_prereq.outcome }}
+          TEST_OUTCOME: ${{ steps.full_tests.outcome }}
+        run: |
+          $summary = $env:GITHUB_STEP_SUMMARY
+          Add-Content -Path $summary -Value '### Full test results'
+          Add-Content -Path $summary -Value ''
+          Add-Content -Path $summary -Value "Restore: $env:RESTORE_OUTCOME; installer prerequisites: $env:INSTALLER_OUTCOME; test command: $env:TEST_OUTCOME."
+          Add-Content -Path $summary -Value 'The installer was generated on this ephemeral GitHub-hosted runner solely for tests; it is not uploaded or published.'
+          Add-Content -Path $summary -Value ''
+          $trxPath = Join-Path $env:GITHUB_WORKSPACE 'tests\MovieTime.Tests\TestResults\tests.trx'
+          if (-not (Test-Path $trxPath)) {
+            Add-Content -Path $summary -Value 'No TRX result file was produced; test counts are unavailable.'
+            exit 0
+          }
+
+          [xml]$trx = Get-Content -Path $trxPath
+          $results = @($trx.TestRun.Results.UnitTestResult)
+          $passed = @($results | Where-Object { $_.outcome -eq 'Passed' }).Count
+          $failed = @($results | Where-Object { $_.outcome -eq 'Failed' }).Count
+          $skipped = @($results | Where-Object { $_.outcome -in @('NotExecuted', 'Inconclusive', 'Skipped') }).Count
+          $other = $results.Count - $passed - $failed - $skipped
+          Add-Content -Path $summary -Value "Test results: total $($results.Count); passed $passed; failed $failed; skipped $skipped; other/not classified $other."
+
+          $installerTests = @($results | Where-Object { $_.testName -like '*InstallerTests.*' } | Sort-Object testName)
+          Add-Content -Path $summary -Value ''
+          Add-Content -Path $summary -Value '#### InstallerTests'
+          if ($installerTests.Count -eq 0) {
+            Add-Content -Path $summary -Value 'No InstallerTests results were recorded.'
+          } else {
+            foreach ($test in $installerTests) {
+              Add-Content -Path $summary -Value "- $($test.testName): $($test.outcome)"
+            }
+          }
+
+          $failedResults = @($results | Where-Object { $_.outcome -eq 'Failed' })
+          foreach ($test in $failedResults) {
+            Write-Host "::error title=Failed test::$($test.testName)"
+          }
+
+      - name: Upload test logs and results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: river-phase1-test-results
+          path: |
+            ${{ runner.temp }}/river-ci-logs
+            tests/MovieTime.Tests/TestResults/*.trx
+          if-no-files-found: warn
+          retention-days: 14

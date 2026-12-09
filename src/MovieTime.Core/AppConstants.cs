@@ -9,7 +9,7 @@ namespace MovieTime.Core;
 public static class AppConstants
 {
     public const string ApplicationName = "River";
-    public const string ApplicationVersion = "1.5.0";
+    public const string ApplicationVersion = "1.6.0-beta.1";
     public const string LocalDataFolder = "MovieTime";
 
     /// <summary>

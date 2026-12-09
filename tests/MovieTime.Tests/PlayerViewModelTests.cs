@@ -229,6 +229,19 @@ public sealed class PlayerViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task Dispose_AfterAwaitedStop_DoesNotQueueAnotherFireAndForgetStop()
+    {
+        var vm = CreateViewModel();
+
+        await vm.StopPlaybackAsync();
+        Assert.Equal(1, _fakePlayer.StopCallCount);
+
+        vm.Dispose();
+
+        Assert.Equal(1, _fakePlayer.StopCallCount);
+    }
+
+    [Fact]
     public void TrackSelection_CallsServiceAndClosesMenus()
     {
         var vm = CreateViewModel();
@@ -866,6 +879,7 @@ internal sealed class FakeVlcPlayerService : IVlcPlayerService
     public bool TogglePlayPauseCalled { get; private set; }
     public long LastSeekRelativeDelta { get; private set; }
     public bool StopCalled { get; private set; }
+    public int StopCallCount { get; private set; }
     public int LastAudioTrackId { get; private set; } = -1;
     public int LastSubtitleTrackId { get; private set; } = -1;
 
@@ -967,6 +981,7 @@ internal sealed class FakeVlcPlayerService : IVlcPlayerService
     public void Stop()
     {
         StopCalled = true;
+        StopCallCount++;
         State = PlayerState.Stopped;
         StateChanged?.Invoke(State);
     }

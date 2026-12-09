@@ -25,13 +25,14 @@ public sealed class VlcPlayerService : IVlcPlayerService
 
     private readonly ILogger<VlcPlayerService> _logger;
     private readonly ISubtitleSettingsService? _subtitleSettingsService;
+    private static readonly object CoreInitLock = new();
+    private static bool _coreInitialized;
+
     private readonly VlcPlaybackCoordinator<NativeVlcSession> _coordinator = new();
-    private readonly object _coreInitLock = new();
     private readonly object _seekLock = new();
     private readonly object _tracksLock = new();
     private readonly object _mediaLock = new();
 
-    private bool _coreInitialized;
     private long _pendingSeekTimeMs = -1;
     private bool _isSeekWorkerRunning;
 
@@ -318,7 +319,7 @@ public sealed class VlcPlayerService : IVlcPlayerService
 
     private void EnsureNativeCoreInitialized()
     {
-        lock (_coreInitLock)
+        lock (CoreInitLock)
         {
             if (_coreInitialized)
             {

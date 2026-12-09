@@ -91,7 +91,7 @@
                                     Margin="10,0,0,0"
                                     VerticalAlignment="Center">
                                 <TextBlock x:Name="SetupVersionBadgeText"
-                                           Text="v1.5.0 Setup"
+                                           Text="v1.6.0-beta.1 Setup"
                                            FontSize="11"
                                            FontWeight="SemiBold"
                                            Foreground="#38BDF8" />

@@ -73,6 +73,8 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
     private bool _isInfoOpen;
     private bool _isFullscreen;
     private PlayerHudAppearance _hudAppearance = PlayerHudAppearance.Tinted;
+    private readonly bool _canOverrideHudAppearance;
+    private PlayerHudAppearance? _hudAppearanceOverride;
     private bool _hasError;
     private string? _errorMessage;
     private bool _isDraggingSlider;
@@ -349,6 +351,31 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         }
     }
 
+    public bool CanOverrideHudAppearance => _canOverrideHudAppearance;
+    public bool IsHudAppearanceOverridden => _hudAppearanceOverride.HasValue;
+
+    public void SetHudAppearanceOverride(PlayerHudAppearance? appearance)
+    {
+        if (!_canOverrideHudAppearance)
+        {
+            return;
+        }
+
+        var nextOverride = appearance.HasValue
+            ? PlayerHudAppearanceHelper.Sanitize(appearance.Value)
+            : (PlayerHudAppearance?)null;
+        if (_hudAppearanceOverride == nextOverride)
+        {
+            return;
+        }
+
+        _hudAppearanceOverride = nextOverride;
+        OnPropertyChanged(nameof(IsHudAppearanceOverridden));
+        var globalAppearance = _themeSettingsService?.CurrentSettings.PlayerHudAppearance
+            ?? PlayerHudAppearanceHelper.Default;
+        HudAppearance = nextOverride ?? globalAppearance;
+    }
+
     public bool IsTransparentHud => _hudAppearance == PlayerHudAppearance.Transparent;
     public bool IsTintedHud => _hudAppearance == PlayerHudAppearance.Tinted;
 
@@ -512,7 +539,8 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         ISeasonRepository? seasonRepository = null,
         ISubtitleSettingsService? subtitleSettingsService = null,
         IHudInactivityTimer? hudInactivityTimer = null,
-        IThemeSettingsService? themeSettingsService = null)
+        IThemeSettingsService? themeSettingsService = null,
+        bool canOverrideHudAppearance = false)
     {
         _playerService = playerService ?? throw new ArgumentNullException(nameof(playerService));
         _movieRepository = movieRepository ?? throw new ArgumentNullException(nameof(movieRepository));
@@ -526,6 +554,7 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         _filePickerService = filePickerService;
         _subtitleSettingsService = subtitleSettingsService;
         _themeSettingsService = themeSettingsService;
+        _canOverrideHudAppearance = canOverrideHudAppearance;
         _hudAppearance = PlayerHudAppearanceHelper.Sanitize(
             _themeSettingsService?.CurrentSettings.PlayerHudAppearance ?? PlayerHudAppearanceHelper.Default);
         if (_themeSettingsService != null)
@@ -675,13 +704,13 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         // Restore global persistent subtitle and HUD appearance preferences
         _subtitleSettings = _subtitleSettingsService?.GetSettings() ?? _playerService.CurrentSubtitleSettings ?? _subtitleSettings;
         var initialHudAppearance = PlayerHudAppearanceHelper.Sanitize(
-            _themeSettingsService?.CurrentSettings.PlayerHudAppearance ?? _hudAppearance);
+            _themeSettingsService?.CurrentSettings.PlayerHudAppearance ?? PlayerHudAppearanceHelper.Default);
         RunOnUi(() =>
         {
             HasError = false;
             ErrorMessage = null;
             IsControlsVisible = true;
-            HudAppearance = initialHudAppearance;
+            HudAppearance = _hudAppearanceOverride ?? initialHudAppearance;
             NotifySubtitleSettingsChanged();
         });
 
@@ -700,7 +729,7 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
                 {
                     if (!_disposed && IsCurrentPlaybackSession(sessionId))
                     {
-                        HudAppearance = restoredHudAppearance;
+                        HudAppearance = _hudAppearanceOverride ?? restoredHudAppearance;
                     }
                 });
             }
@@ -1654,7 +1683,7 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         var next = PlayerHudAppearanceHelper.Sanitize(settings.PlayerHudAppearance);
         RunOnUi(() =>
         {
-            if (!_disposed)
+            if (!_disposed && !_hudAppearanceOverride.HasValue)
             {
                 HudAppearance = next;
             }
@@ -1684,7 +1713,10 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
 
         CancelPlaybackSession();
         UnhookPlayerEvents();
-        _playerService.Stop();
+        if (_playerService.State != PlayerState.Idle && _playerService.State != PlayerState.Stopped)
+        {
+            _playerService.Stop();
+        }
         _volumeFeedbackTimer?.Dispose();
         _speedFeedbackTimer?.Dispose();
         _speedHudTimer?.Dispose();

@@ -23,6 +23,7 @@ public sealed partial class PlayerView : UserControl
 {
     private readonly DispatcherTimer _subtitleMenuCloseTimer;
     private PlayerViewModel? _subscribedViewModel;
+    private VlcPlayerService? _playerServiceOverride;
     private bool _isUserDraggingSlider;
     private bool _isUserDraggingVolumeSlider;
     private Windows.Foundation.Point? _lastMousePointerPosition;
@@ -206,7 +207,7 @@ public sealed partial class PlayerView : UserControl
             foreach (var pill in new[]
             {
                 BackButtonBorder, HomeButtonBorder, VolumeControlBorder, SpeedControlBorder,
-                InfoButtonBorder, InSightButtonBorder, ContinueWatchingButtonBorder,
+                InfoButtonBorder, InSightButtonBorder, ContinueWatchingButtonBorder, HudAppearanceButtonBorder,
                 PreviousPlaylistBorder, SeekBackwardBorder, SeekForwardBorder, NextPlaylistBorder,
                 SubtitleButtonBorder, AudioButtonBorder, FullscreenButtonBorder
             })
@@ -242,7 +243,7 @@ public sealed partial class PlayerView : UserControl
             foreach (var pill in new[]
             {
                 BackButtonBorder, HomeButtonBorder, VolumeControlBorder, SpeedControlBorder,
-                InfoButtonBorder, InSightButtonBorder, ContinueWatchingButtonBorder
+                InfoButtonBorder, InSightButtonBorder, ContinueWatchingButtonBorder, HudAppearanceButtonBorder
             })
             {
                 if (pill == null) continue;
@@ -279,17 +280,23 @@ public sealed partial class PlayerView : UserControl
     }
 
     /// <summary>
+    /// Supplies an isolated VLC player service when this view belongs to a secondary window.
+    /// </summary>
+    public void UsePlayerService(VlcPlayerService playerService)
+    {
+        _playerServiceOverride = playerService ?? throw new ArgumentNullException(nameof(playerService));
+    }
+
+    /// <summary>
     /// Connects the native VideoView swapchain surface to the VLC player service.
     /// </summary>
     public void EnsureVideoSurfaceAttached()
     {
         try
         {
-            var playerService = App.Current.Services.GetService<IVlcPlayerService>();
-            if (playerService is VlcPlayerService vlcService)
-            {
-                vlcService.AttachVideoView(LibVlcVideoView);
-            }
+            var vlcService = _playerServiceOverride
+                ?? App.Current.Services.GetService<IVlcPlayerService>() as VlcPlayerService;
+            vlcService?.AttachVideoView(LibVlcVideoView);
         }
         catch (Exception ex)
         {
@@ -326,6 +333,21 @@ public sealed partial class PlayerView : UserControl
     private void OnAudioDelayResetClicked(object sender, RoutedEventArgs e)
     {
         ViewModel?.ResetAudioDelayCommand.Execute(null);
+    }
+
+    private void OnUseGlobalHudAppearanceClicked(object sender, RoutedEventArgs e)
+    {
+        ViewModel?.SetHudAppearanceOverride(null);
+    }
+
+    private void OnSetTintedHudAppearanceClicked(object sender, RoutedEventArgs e)
+    {
+        ViewModel?.SetHudAppearanceOverride(PlayerHudAppearance.Tinted);
+    }
+
+    private void OnSetTransparentHudAppearanceClicked(object sender, RoutedEventArgs e)
+    {
+        ViewModel?.SetHudAppearanceOverride(PlayerHudAppearance.Transparent);
     }
 
     private void OnSubtitleSizeSmallClicked(object sender, RoutedEventArgs e)

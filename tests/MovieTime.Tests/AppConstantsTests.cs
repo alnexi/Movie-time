@@ -15,7 +15,7 @@ public class AppConstantsTests
     public void ApplicationVersion_ShouldNotBeNullOrEmpty()
     {
         Assert.False(string.IsNullOrWhiteSpace(AppConstants.ApplicationVersion));
-        Assert.Equal("1.5.0", AppConstants.ApplicationVersion);
+        Assert.Equal("1.6.0-beta.1", AppConstants.ApplicationVersion);
     }
 
     [Fact]
