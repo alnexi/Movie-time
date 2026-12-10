@@ -37,6 +37,7 @@ public sealed partial class PlaybackWindow : Window
         InitializeComponent();
         PlaybackPlayerView.ViewModel = _playerViewModel;
         PlaybackPlayerView.UsePlayerService(_playerService);
+        PlaybackPlayerView.UseSecondaryWindowLayout();
 
         // Attach the surface before any media is opened so the player waits for this window's
         // Direct3D11 swap chain instead of creating a LibVLC instance that opens its own output
@@ -48,6 +49,7 @@ public sealed partial class PlaybackWindow : Window
         Closed += OnWindowClosed;
 
         Title = Path.GetFileNameWithoutExtension(filePath);
+        ApplyDarkTitleBar();
         try
         {
             AppWindow?.Resize(new Windows.Graphics.SizeInt32(1280, 800));
@@ -60,6 +62,46 @@ public sealed partial class PlaybackWindow : Window
         catch
         {
             // Best effort window sizing and icon.
+        }
+    }
+
+    /// <summary>
+    /// Colors the native title bar to match the player's black surface. The caption buttons stay
+    /// system-drawn, so minimize, maximize/restore, and close keep working.
+    /// </summary>
+    private void ApplyDarkTitleBar()
+    {
+        try
+        {
+            // Title bar colors are only honored where customization is supported (Windows 11).
+            if (AppWindow == null || !AppWindowTitleBar.IsCustomizationSupported())
+            {
+                return;
+            }
+
+            var black = Windows.UI.Color.FromArgb(0xFF, 0x00, 0x00, 0x00);
+            var white = Windows.UI.Color.FromArgb(0xFF, 0xFF, 0xFF, 0xFF);
+            var muted = Windows.UI.Color.FromArgb(0xFF, 0x8E, 0x8E, 0x93);
+            var hover = Windows.UI.Color.FromArgb(0xFF, 0x30, 0x30, 0x30);
+            var pressed = Windows.UI.Color.FromArgb(0xFF, 0x40, 0x40, 0x40);
+
+            var titleBar = AppWindow.TitleBar;
+            titleBar.BackgroundColor = black;
+            titleBar.ForegroundColor = white;
+            titleBar.ButtonBackgroundColor = black;
+            titleBar.ButtonForegroundColor = white;
+            titleBar.ButtonHoverBackgroundColor = hover;
+            titleBar.ButtonHoverForegroundColor = white;
+            titleBar.ButtonPressedBackgroundColor = pressed;
+            titleBar.ButtonPressedForegroundColor = white;
+            titleBar.InactiveBackgroundColor = black;
+            titleBar.InactiveForegroundColor = muted;
+            titleBar.ButtonInactiveBackgroundColor = black;
+            titleBar.ButtonInactiveForegroundColor = muted;
+        }
+        catch
+        {
+            // Best effort: the default title bar remains usable if customization fails.
         }
     }
 

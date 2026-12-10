@@ -24,6 +24,7 @@ public sealed partial class PlayerView : UserControl
     private readonly DispatcherTimer _subtitleMenuCloseTimer;
     private PlayerViewModel? _subscribedViewModel;
     private VlcPlayerService? _playerServiceOverride;
+    private bool _isSecondaryWindow;
     private bool _isUserDraggingSlider;
     private bool _isUserDraggingVolumeSlider;
     private Windows.Foundation.Point? _lastMousePointerPosition;
@@ -285,6 +286,17 @@ public sealed partial class PlayerView : UserControl
     public void UsePlayerService(VlcPlayerService playerService)
     {
         _playerServiceOverride = playerService ?? throw new ArgumentNullException(nameof(playerService));
+    }
+
+    /// <summary>
+    /// Removes the Back and Home controls from an independent playback window. Those windows do not
+    /// navigate the main window, so the controls are collapsed rather than left non-functional.
+    /// </summary>
+    public void UseSecondaryWindowLayout()
+    {
+        _isSecondaryWindow = true;
+        BackButton.Visibility = Visibility.Collapsed;
+        HomeButton.Visibility = Visibility.Collapsed;
     }
 
     /// <summary>
@@ -760,7 +772,10 @@ public sealed partial class PlayerView : UserControl
                 break;
 
             case VirtualKey.H:
-                vm.NavigateHomeCommand.Execute(null);
+                if (!_isSecondaryWindow)
+                {
+                    vm.NavigateHomeCommand.Execute(null);
+                }
                 e.Handled = true;
                 break;
 
