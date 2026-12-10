@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-10 (River — Multi-Window Playback)
+
+### Added
+- **Independent Multi-Window Playback**: Play videos in separate River windows, each with its own playback session, controls, and HUD appearance.
+- **Refined Secondary Player Windows**: Added a dark native title bar with working Minimize, Maximize/Restore, and Close controls; removed main-window-only Back and Home controls from secondary windows.
+
+### Verification
+- Full automated test suite and installer checks passed.
+- Windows x64 Debug and Release builds passed.
+- The release installer and its companion SHA-256 checksum are verified before publication.
+
 ## [1.5.0] - 2026-12-04 (River — Customizable Player HUD Appearance)
 
 ### Added

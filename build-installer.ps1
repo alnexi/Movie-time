@@ -35,8 +35,8 @@ $finalInstallerPath = Join-Path $desktopDir 'River-Setup-x64.exe'
 $versionProperties = @()
 
 if (-not [string]::IsNullOrWhiteSpace($ProductVersion)) {
-    if ($ProductVersion -notmatch '^\d+\.\d+\.\d+-(beta|rc)\.\d+$') {
-        throw "ProductVersion must use River's MAJOR.MINOR.PATCH-beta.N or MAJOR.MINOR.PATCH-rc.N format; got '$ProductVersion'."
+    if ($ProductVersion -notmatch '^\d+\.\d+\.\d+(-(beta|rc)\.\d+)?$') {
+        throw "ProductVersion must use River's MAJOR.MINOR.PATCH, MAJOR.MINOR.PATCH-beta.N, or MAJOR.MINOR.PATCH-rc.N format; got '$ProductVersion'."
     }
 
     $numericVersion = $ProductVersion.Split('-')[0]
