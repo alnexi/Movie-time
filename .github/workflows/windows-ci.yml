@@ -3,7 +3,7 @@ name: River Phase 1 Windows x64 CI
 on:
   push:
     branches:
-      - feature/river-1.6.0-beta.1-phase1-prep
+      - feature/river-1.6.0-beta.2-multiwindow-render
   pull_request:
     branches:
       - main
@@ -24,10 +24,10 @@ jobs:
     name: Solution builds (Debug and Release x64)
     if: >-
       (github.event_name != 'pull_request' ||
-        (github.event.pull_request.head.ref == 'feature/river-1.6.0-beta.1-phase1-prep' &&
+        (github.event.pull_request.head.ref == 'feature/river-1.6.0-beta.2-multiwindow-render' &&
          github.event.pull_request.head.repo.full_name == github.repository)) &&
       (github.event_name != 'workflow_dispatch' ||
-        github.ref == 'refs/heads/feature/river-1.6.0-beta.1-phase1-prep')
+        github.ref == 'refs/heads/feature/river-1.6.0-beta.2-multiwindow-render')
     runs-on: windows-latest
     timeout-minutes: 75
     steps:
@@ -124,10 +124,10 @@ jobs:
     name: Full tests and installer prerequisites
     if: >-
       (github.event_name != 'pull_request' ||
-        (github.event.pull_request.head.ref == 'feature/river-1.6.0-beta.1-phase1-prep' &&
+        (github.event.pull_request.head.ref == 'feature/river-1.6.0-beta.2-multiwindow-render' &&
          github.event.pull_request.head.repo.full_name == github.repository)) &&
       (github.event_name != 'workflow_dispatch' ||
-        github.ref == 'refs/heads/feature/river-1.6.0-beta.1-phase1-prep')
+        github.ref == 'refs/heads/feature/river-1.6.0-beta.2-multiwindow-render')
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
@@ -172,7 +172,7 @@ jobs:
           $exitCode = 0
           try {
             & .\build-installer.ps1 `
-              -ProductVersion '1.6.0-beta.1' `
+              -ProductVersion '1.6.0-beta.2' `
               -SourceCommit $env:VALIDATED_SHA *>&1 |
               Tee-Object -FilePath $logPath
             if ($LASTEXITCODE -ne 0) { $exitCode = $LASTEXITCODE }
@@ -239,7 +239,7 @@ jobs:
         if: steps.installer_prereq.outcome == 'success' && steps.full_tests.outcome == 'success' && steps.verify_installer.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
-          name: river-1.6.0-beta.1-installer-x64
+          name: river-1.6.0-beta.2-installer-x64
           path: |
             ${{ steps.verify_installer.outputs.artifact_directory }}/River-Setup-x64.exe
             ${{ steps.verify_installer.outputs.artifact_directory }}/River-Setup-x64.exe.sha256

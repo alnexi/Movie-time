@@ -38,6 +38,11 @@ public sealed partial class PlaybackWindow : Window
         PlaybackPlayerView.ViewModel = _playerViewModel;
         PlaybackPlayerView.UsePlayerService(_playerService);
 
+        // Attach the surface before any media is opened so the player waits for this window's
+        // Direct3D11 swap chain instead of creating a LibVLC instance that opens its own output
+        // window. The main window attaches through the same call before InitializeAsync runs.
+        PlaybackPlayerView.EnsureVideoSurfaceAttached();
+
         _playerViewModel.NavigationRequested += OnNavigationRequested;
         _playerViewModel.FullscreenToggled += OnFullscreenToggled;
         Closed += OnWindowClosed;
