@@ -8,6 +8,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using MovieTime.App.Common;
 using MovieTime.App.Services;
 using MovieTime.App.ViewModels;
 using MovieTime.Core.Playback;
@@ -34,10 +35,10 @@ public sealed partial class PlayerView : UserControl
     private long _lastSeekGestureTime;
     private bool _isViewLoaded;
     private bool _isPlaybackWindowActive;
-    private static PlayerView? _cursorOwner;
-    private static bool _nativeCursorIsHidden;
-    private static IntPtr _cursorBeforeHidden;
     private static readonly IntPtr ArrowCursorResource = new(32512);
+    private static readonly PlaybackCursorCoordinator<PlayerView> CursorCoordinator = new(
+        SetNativeCursor,
+        () => LoadSystemCursor(IntPtr.Zero, ArrowCursorResource));
 
     public static readonly DependencyProperty ViewModelProperty =
         DependencyProperty.Register(
@@ -953,56 +954,17 @@ public sealed partial class PlayerView : UserControl
 
     private void RestoreCurrentCursorOwner()
     {
-        _cursorOwner?.RestoreMouseCursor();
+        CursorCoordinator.RestoreCurrent();
     }
 
     private void HideMouseCursor()
     {
-        if (ReferenceEquals(_cursorOwner, this))
-        {
-            return;
-        }
-
-        if (!_nativeCursorIsHidden)
-        {
-            IntPtr arrowCursor = LoadSystemCursor(IntPtr.Zero, ArrowCursorResource);
-            if (arrowCursor == IntPtr.Zero)
-            {
-                return;
-            }
-
-            _cursorBeforeHidden = SetNativeCursor(IntPtr.Zero);
-            if (_cursorBeforeHidden == IntPtr.Zero)
-            {
-                _cursorBeforeHidden = arrowCursor;
-            }
-            _nativeCursorIsHidden = true;
-        }
-
-        // SetCursor changes the current UI thread's cursor for every window. Keep one owner so
-        // overlapping activation/deactivation events cannot let an inactive player restore it.
-        _cursorOwner = this;
+        CursorCoordinator.Hide(this);
     }
 
     private void RestoreMouseCursor()
     {
-        if (!ReferenceEquals(_cursorOwner, this))
-        {
-            return;
-        }
-
-        if (_nativeCursorIsHidden)
-        {
-            if (_cursorBeforeHidden != IntPtr.Zero)
-            {
-                SetNativeCursor(_cursorBeforeHidden);
-            }
-
-            _cursorBeforeHidden = IntPtr.Zero;
-            _nativeCursorIsHidden = false;
-        }
-
-        _cursorOwner = null;
+        CursorCoordinator.Restore(this);
     }
 
     [DllImport("user32.dll", EntryPoint = "SetCursor", ExactSpelling = true)]
