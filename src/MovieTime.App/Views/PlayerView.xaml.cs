@@ -741,6 +741,7 @@ public sealed partial class PlayerView : UserControl
                 Math.Abs(currentPos.X - lastPos.X) < 0.5 &&
                 Math.Abs(currentPos.Y - lastPos.Y) < 0.5)
             {
+                ReassertHiddenCursor();
                 return;
             }
 
@@ -965,6 +966,15 @@ public sealed partial class PlayerView : UserControl
     private void RestoreMouseCursor()
     {
         CursorCoordinator.Restore(this);
+    }
+
+    internal bool ReassertHiddenCursor()
+    {
+        return _isViewLoaded &&
+               _isPlaybackWindowActive &&
+               this.Visibility == Visibility.Visible &&
+               ViewModel is { IsControlsVisible: false } &&
+               CursorCoordinator.ReassertHidden(this);
     }
 
     [DllImport("user32.dll", EntryPoint = "SetCursor", ExactSpelling = true)]

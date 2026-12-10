@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using MovieTime.App.Common;
 using MovieTime.App.Services;
 using MovieTime.App.ViewModels;
 
@@ -19,6 +20,7 @@ public sealed partial class PlaybackWindow : Window
     private readonly Action<PlaybackWindow>? _closedCallback;
     private Task? _cleanupTask;
     private bool _closeRequested;
+    private PlaybackCursorWindowMessageHook? _cursorMessageHook;
 
     public string FilePath { get; }
     public Task CleanupTask => _cleanupTask ?? Task.CompletedTask;
@@ -38,6 +40,17 @@ public sealed partial class PlaybackWindow : Window
         PlaybackPlayerView.ViewModel = _playerViewModel;
         PlaybackPlayerView.UsePlayerService(_playerService);
         PlaybackPlayerView.UseSecondaryWindowLayout();
+
+        try
+        {
+            _cursorMessageHook = new PlaybackCursorWindowMessageHook(
+                WinRT.Interop.WindowNative.GetWindowHandle(this),
+                PlaybackPlayerView.ReassertHiddenCursor);
+        }
+        catch (Exception ex)
+        {
+            App.Logger?.LogWarning(ex, "Failed to install the playback cursor window-message hook.");
+        }
 
         // Attach the surface before any media is opened so the player waits for this window's
         // Direct3D11 swap chain instead of creating a LibVLC instance that opens its own output
@@ -143,6 +156,8 @@ public sealed partial class PlaybackWindow : Window
     {
         _closeRequested = true;
         PlaybackPlayerView.SetPlaybackWindowActive(false);
+        _cursorMessageHook?.Dispose();
+        _cursorMessageHook = null;
         _cleanupTask ??= CleanupAsync();
         _closedCallback?.Invoke(this);
     }

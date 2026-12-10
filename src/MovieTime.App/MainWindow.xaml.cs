@@ -29,6 +29,7 @@ public sealed partial class MainWindow : Window
     private readonly System.Collections.Generic.List<System.Threading.Tasks.Task> _playbackWindowCleanupTasks = new();
     private bool _isClosingPlaybackWindows;
     private bool _isWindowActive;
+    private PlaybackCursorWindowMessageHook? _cursorMessageHook;
 
     /// <summary>
     /// Legacy alias for backward compatibility.
@@ -58,6 +59,17 @@ public sealed partial class MainWindow : Window
         UpdateNotificationViewModel = updateNotificationViewModel;
 
         this.InitializeComponent();
+
+        try
+        {
+            _cursorMessageHook = new PlaybackCursorWindowMessageHook(
+                WinRT.Interop.WindowNative.GetWindowHandle(this),
+                MainPlayerView.ReassertHiddenCursor);
+        }
+        catch (Exception ex)
+        {
+            App.Logger?.LogWarning(ex, "Failed to install the main playback cursor window-message hook.");
+        }
 
         if (this.Content is UIElement rootElement)
         {
@@ -127,6 +139,8 @@ public sealed partial class MainWindow : Window
         this.Closed += (s, e) =>
         {
             MainPlayerView.SetPlaybackWindowActive(false);
+            _cursorMessageHook?.Dispose();
+            _cursorMessageHook = null;
             App.Logger?.LogInformation("MainWindow.Closed event fired on MainWindow.");
             SettingsViewModel.Dispose();
             UpdateNotificationViewModel?.Dispose();
