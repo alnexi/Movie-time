@@ -46,6 +46,7 @@ public sealed partial class PlaybackWindow : Window
 
         _playerViewModel.NavigationRequested += OnNavigationRequested;
         _playerViewModel.FullscreenToggled += OnFullscreenToggled;
+        Activated += OnWindowActivated;
         Closed += OnWindowClosed;
 
         Title = Path.GetFileNameWithoutExtension(filePath);
@@ -133,9 +134,15 @@ public sealed partial class PlaybackWindow : Window
         return _cleanupTask ??= CleanupAsync();
     }
 
+    private void OnWindowActivated(object sender, WindowActivatedEventArgs args)
+    {
+        PlaybackPlayerView.SetPlaybackWindowActive(args.WindowActivationState != WindowActivationState.Deactivated);
+    }
+
     private void OnWindowClosed(object sender, WindowEventArgs args)
     {
         _closeRequested = true;
+        PlaybackPlayerView.SetPlaybackWindowActive(false);
         _cleanupTask ??= CleanupAsync();
         _closedCallback?.Invoke(this);
     }
@@ -161,6 +168,7 @@ public sealed partial class PlaybackWindow : Window
 
     private async Task CleanupAsync()
     {
+        Activated -= OnWindowActivated;
         _playerViewModel.NavigationRequested -= OnNavigationRequested;
         _playerViewModel.FullscreenToggled -= OnFullscreenToggled;
 

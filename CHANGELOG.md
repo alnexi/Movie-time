@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Playback Cursor Auto-Hide**: The mouse cursor now follows the existing HUD inactivity lifecycle, hiding with the HUD and reappearing immediately on pointer activity across primary and secondary playback windows.
+
 ## [1.6.0] - 2026-12-10 (River — Multi-Window Playback)
 
 ### Added
