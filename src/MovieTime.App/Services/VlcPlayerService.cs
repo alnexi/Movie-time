@@ -25,13 +25,14 @@ public sealed class VlcPlayerService : IVlcPlayerService
 
     private readonly ILogger<VlcPlayerService> _logger;
     private readonly ISubtitleSettingsService? _subtitleSettingsService;
+    private static readonly object CoreInitLock = new();
+    private static bool _coreInitialized;
+
     private readonly VlcPlaybackCoordinator<NativeVlcSession> _coordinator = new();
-    private readonly object _coreInitLock = new();
     private readonly object _seekLock = new();
     private readonly object _tracksLock = new();
     private readonly object _mediaLock = new();
 
-    private bool _coreInitialized;
     private long _pendingSeekTimeMs = -1;
     private bool _isSeekWorkerRunning;
 
@@ -240,6 +241,11 @@ public sealed class VlcPlayerService : IVlcPlayerService
     /// Attaches the native WinUI 3 VideoView swap chain surface to the underlying LibVLC player.
     /// Captures Direct3D11 swap chain options without blocking the UI thread.
     /// </summary>
+    /// <remarks>
+    /// Each playback window owns one surface and one LibVLC instance. The surface options must be
+    /// known before the instance is created, otherwise LibVLC falls back to a standalone Direct3D11
+    /// output window instead of rendering inside the window's VideoView.
+    /// </remarks>
     public void AttachVideoView(VideoView videoView)
     {
         if (_isDisposed)
@@ -268,6 +274,11 @@ public sealed class VlcPlayerService : IVlcPlayerService
         _attachedVideoView.Unloaded -= OnVideoViewUnloaded;
         _attachedVideoView.Unloaded += OnVideoViewUnloaded;
 
+        // A window whose content is already visible when it is first laid out (every secondary
+        // playback window) can create its swap chain before this service is attached, so the
+        // Initialized event is never observed. Read the existing options directly in that case.
+        CaptureExistingSwapChainOptions(videoView);
+
         var mp = ActiveMediaPlayer;
         if (mp != null)
         {
@@ -275,6 +286,42 @@ public sealed class VlcPlayerService : IVlcPlayerService
         }
 
         _logger.LogInformation("[Playback] Attached VideoView to VlcPlayerService; subscribed to Initialized/Unloaded.");
+    }
+
+    /// <summary>
+    /// Records swap chain options from a surface that already created its swap chain before this
+    /// service attached to it, so the engine is still created bound to that surface.
+    /// </summary>
+    private void CaptureExistingSwapChainOptions(VideoView videoView)
+    {
+        if (_coordinator.HasSwapChainOptions)
+        {
+            return;
+        }
+
+        string[] options;
+        try
+        {
+            options = videoView.SwapChainOptions;
+        }
+        catch (InvalidOperationException)
+        {
+            // The surface has not created its swap chain yet; OnVideoViewInitialized delivers it.
+            return;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "[Playback] Could not read swap chain options from an already initialized VideoView.");
+            return;
+        }
+
+        if (options is { Length: > 0 })
+        {
+            _logger.LogInformation(
+                "[Playback] Captured {Count} existing VideoView swap chain option(s) on attach; the engine will render into this surface.",
+                options.Length);
+            _coordinator.NotifySwapChainReady(options);
+        }
     }
 
     private void OnVideoViewInitialized(object? sender, InitializedEventArgs e)
@@ -318,7 +365,7 @@ public sealed class VlcPlayerService : IVlcPlayerService
 
     private void EnsureNativeCoreInitialized()
     {
-        lock (_coreInitLock)
+        lock (CoreInitLock)
         {
             if (_coreInitialized)
             {

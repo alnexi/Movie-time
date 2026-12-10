@@ -494,6 +494,29 @@
                                 <FontIcon Glyph="&#xE740;" FontSize="16" Foreground="#FFFFFF" />
                             </Border>
                         </Button>
+
+                        <Button x:Name="HudAppearanceButton"
+                                Style="{StaticResource HudActionButtonStyle}"
+                                CornerRadius="18"
+                                Visibility="{x:Bind ViewModel.CanOverrideHudAppearance, Mode=OneWay}"
+                                ToolTipService.ToolTip="Set HUD appearance for this window only"
+                                AutomationProperties.Name="HUD appearance">
+                            <Button.Flyout>
+                                <MenuFlyout>
+                                    <MenuFlyoutItem Text="Use global setting" Click="OnUseGlobalHudAppearanceClicked" />
+                                    <MenuFlyoutItem Text="Tinted" Click="OnSetTintedHudAppearanceClicked" />
+                                    <MenuFlyoutItem Text="Transparent" Click="OnSetTransparentHudAppearanceClicked" />
+                                </MenuFlyout>
+                            </Button.Flyout>
+                            <Border x:Name="HudAppearanceButtonBorder"
+                                    Background="{StaticResource LiquidGlassSurfaceBrush}"
+                                    BorderBrush="{StaticResource LiquidGlassBorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="18"
+                                    Padding="12,8">
+                                <TextBlock Text="HUD" FontSize="12" FontWeight="SemiBold" Foreground="#FFFFFF" />
+                            </Border>
+                        </Button>
                     </StackPanel>
                 </Grid>
 

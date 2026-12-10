@@ -313,10 +313,14 @@ public partial class App : Application
 
         try
         {
-            if (_window is MainWindow mainWindow && mainWindow.PlayerViewModel != null)
+            if (_window is MainWindow mainWindow)
             {
-                await mainWindow.PlayerViewModel.StopPlaybackAsync();
-                mainWindow.PlayerViewModel.Dispose();
+                await mainWindow.ClosePlaybackWindowsAsync();
+                if (mainWindow.PlayerViewModel != null)
+                {
+                    await mainWindow.PlayerViewModel.StopPlaybackAsync();
+                    mainWindow.PlayerViewModel.Dispose();
+                }
             }
         }
         catch (Exception ex)

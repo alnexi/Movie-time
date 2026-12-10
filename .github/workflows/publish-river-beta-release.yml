@@ -1,0 +1,94 @@
+name: Publish River 1.6.0 Beta 2
+
+on:
+  push:
+    branches:
+      - feature/river-1.6.0-beta.2-multiwindow-render
+    paths:
+      - .github/workflows/publish-river-beta-release.yml
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/feature/river-1.6.0-beta.2-multiwindow-render'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download the verified installer from the successful CI run
+        uses: actions/download-artifact@v4
+        with:
+          name: river-1.6.0-beta.2-installer-x64
+          path: release-assets
+          repository: ${{ github.repository }}
+          run-id: 48469701640
+          github-token: ${{ github.token }}
+
+      - name: Verify canonical installer and checksum
+        id: verify
+        shell: bash
+        run: |
+          set -euo pipefail
+          installer='release-assets/River-Setup-x64.exe'
+          checksum='release-assets/River-Setup-x64.exe.sha256'
+          test -s "$installer"
+          test -s "$checksum"
+
+          actual="$(sha256sum "$installer" | awk '{print $1}')"
+          expected_line="$actual  River-Setup-x64.exe"
+          checksum_line="$(cat "$checksum")"
+          if [[ "$checksum_line" != "$expected_line" ]]; then
+            echo 'Installer SHA-256 does not match its checksum file.' >&2
+            exit 1
+          fi
+
+          echo "sha256=$actual" >> "$GITHUB_OUTPUT"
+          echo "size=$(stat -c '%s' "$installer")" >> "$GITHUB_OUTPUT"
+
+      - name: Create the public pre-release at the tested fix commit
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          notes='Fixes multi-window playback: every video now renders inside its own River window instead of a separate VLC output window, and each window keeps an independent playback session, controls, and HUD appearance.'
+          gh release create v1.6.0-beta.2 \
+            release-assets/River-Setup-x64.exe \
+            release-assets/River-Setup-x64.exe.sha256 \
+            --repo "$GITHUB_REPOSITORY" \
+            --target ef7bd544abc8dadead65bc510895fed6d84e8e58 \
+            --title 'River 1.6.0 Beta 2' \
+            --notes "$notes" \
+            --prerelease
+
+      - name: Verify release tag, target, pre-release flag, and assets
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          release="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v1.6.0-beta.2")"
+          jq -e '
+            .tag_name == "v1.6.0-beta.2" and
+            .name == "River 1.6.0 Beta 2" and
+            .prerelease == true and
+            ([.assets[].name] | sort) == ["River-Setup-x64.exe", "River-Setup-x64.exe.sha256"]
+          ' <<< "$release" >/dev/null
+
+          ref="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v1.6.0-beta.2")"
+          object_type="$(jq -r '.object.type' <<< "$ref")"
+          object_sha="$(jq -r '.object.sha' <<< "$ref")"
+          while [[ "$object_type" == 'tag' ]]; do
+            tag_object="$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$object_sha")"
+            object_type="$(jq -r '.object.type' <<< "$tag_object")"
+            object_sha="$(jq -r '.object.sha' <<< "$tag_object")"
+          done
+          if [[ "$object_type" != 'commit' || "$object_sha" != 'ef7bd544abc8dadead65bc510895fed6d84e8e58' ]]; then
+            echo "Release tag resolved to $object_type $object_sha, not the tested fix commit." >&2
+            exit 1
+          fi
+
+          echo 'Verified pre-release v1.6.0-beta.2 at ef7bd544abc8dadead65bc510895fed6d84e8e58 with both canonical assets.' >> "$GITHUB_STEP_SUMMARY"

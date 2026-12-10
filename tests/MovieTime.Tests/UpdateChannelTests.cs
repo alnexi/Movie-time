@@ -47,6 +47,7 @@ public sealed class UpdateChannelTests : IDisposable
     [InlineData("v2.0.0", ReleaseChannelClassification.Stable)]
     [InlineData("2.0.0", ReleaseChannelClassification.Stable)]
     [InlineData("v2.0.0-rc.1", ReleaseChannelClassification.PreRelease)]
+    [InlineData("v1.6.0-rc.1", ReleaseChannelClassification.PreRelease)]
     [InlineData("v2.0.0-RC.2", ReleaseChannelClassification.PreRelease)]
     [InlineData("v2.0.0-beta.1", ReleaseChannelClassification.DeveloperBeta)]
     [InlineData("v2.0.0-BETA.4", ReleaseChannelClassification.DeveloperBeta)]

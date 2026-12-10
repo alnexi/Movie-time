@@ -61,7 +61,8 @@ public sealed class PlayerHudAppearanceTests : IDisposable
         IVlcPlayerService playerService,
         IThemeSettingsService? themeSettingsService = null,
         IHudInactivityTimer? hudTimer = null,
-        QueuedTestDispatcherService? dispatcher = null)
+        QueuedTestDispatcherService? dispatcher = null,
+        bool canOverrideHudAppearance = false)
     {
         return new PlayerViewModel(
             playerService,
@@ -71,7 +72,8 @@ public sealed class PlayerHudAppearanceTests : IDisposable
             NullLogger<PlayerViewModel>.Instance,
             dispatcher: dispatcher,
             hudInactivityTimer: hudTimer,
-            themeSettingsService: themeSettingsService);
+            themeSettingsService: themeSettingsService,
+            canOverrideHudAppearance: canOverrideHudAppearance);
     }
 
     private SettingsViewModel CreateSettingsViewModel(
@@ -236,6 +238,37 @@ public sealed class PlayerHudAppearanceTests : IDisposable
         Assert.Equal(PlayerHudAppearance.Tinted, playerVm.HudAppearance);
         Assert.True(playerVm.IsTintedHud);
         Assert.False(playerVm.IsTransparentHud);
+    }
+
+    [Fact]
+    public async Task SecondaryWindowHudOverride_IsIsolatedAndCanResumeFollowingGlobalSetting()
+    {
+        var settingsService = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
+        await settingsService.LoadSettingsAsync();
+
+        var dispatcher = new QueuedTestDispatcherService();
+        using var mainPlayerVm = CreatePlayerViewModel(
+            new FakeVlcPlayerService(), settingsService, dispatcher: dispatcher);
+        using var secondaryPlayerVm = CreatePlayerViewModel(
+            new FakeVlcPlayerService(), settingsService, dispatcher: dispatcher, canOverrideHudAppearance: true);
+
+        Assert.False(mainPlayerVm.CanOverrideHudAppearance);
+        Assert.True(secondaryPlayerVm.CanOverrideHudAppearance);
+        Assert.False(secondaryPlayerVm.IsHudAppearanceOverridden);
+
+        secondaryPlayerVm.SetHudAppearanceOverride(PlayerHudAppearance.Tinted);
+        Assert.True(secondaryPlayerVm.IsHudAppearanceOverridden);
+
+        await settingsService.UpdatePlayerHudAppearanceAsync(PlayerHudAppearance.Transparent);
+        dispatcher.Flush();
+
+        Assert.Equal(PlayerHudAppearance.Transparent, mainPlayerVm.HudAppearance);
+        Assert.Equal(PlayerHudAppearance.Tinted, secondaryPlayerVm.HudAppearance);
+        Assert.True(secondaryPlayerVm.IsHudAppearanceOverridden);
+
+        secondaryPlayerVm.SetHudAppearanceOverride(null);
+        Assert.False(secondaryPlayerVm.IsHudAppearanceOverridden);
+        Assert.Equal(PlayerHudAppearance.Transparent, secondaryPlayerVm.HudAppearance);
     }
 
     [Fact]

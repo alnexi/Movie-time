@@ -369,6 +369,30 @@ public sealed class PlaybackInitializationTests : IDisposable
     }
 
     [Fact]
+    public async Task AttachedSurface_AwaitsSwapChainOptionsBeforeCreatingTheEngine()
+    {
+        // Regression guard for the Beta 1 multi-window rendering bug: a playback window attaches
+        // its VideoView surface before opening media, and the open flow must then wait for that
+        // window's own Direct3D11 swap chain. Creating the engine without those options makes
+        // LibVLC open a standalone video output window instead of rendering inside the window.
+        using var coordinator = new VlcPlaybackCoordinator<FakeDisposableEngine>();
+        coordinator.AttachSurface();
+
+        var waitTask = coordinator.WaitForSwapChainReadyAsync(TimeSpan.FromSeconds(5));
+        await Task.Delay(50);
+        Assert.False(waitTask.IsCompleted, "The open flow must wait while an attached surface has not reported its swap chain yet.");
+        Assert.False(coordinator.HasSwapChainOptions);
+
+        coordinator.NotifySwapChainReady(["--winrt-d3dcontext=0x77", "--winrt-swapchain=0x88"]);
+        var options = await waitTask;
+        Assert.Equal(new[] { "--winrt-d3dcontext=0x77", "--winrt-swapchain=0x88" }, options);
+
+        var initResult = await coordinator.EnsureEngineInitializedAsync(opts => new FakeDisposableEngine(opts));
+        Assert.True(initResult.HasSwapChain);
+        Assert.Equal(options, initResult.Engine.SwapChainOptions);
+    }
+
+    [Fact]
     public async Task StopAsync_CancelsWaitingOpenWithoutDeadlock()
     {
         using var coordinator = new VlcPlaybackCoordinator<FakeDisposableEngine>();
