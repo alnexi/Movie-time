@@ -1,9 +1,9 @@
-name: Publish River 1.6.0 Beta 1
+name: Publish River 1.6.0 Beta 2
 
 on:
   push:
     branches:
-      - feature/river-1.6.0-beta.1-phase1-prep
+      - feature/river-1.6.0-beta.2-multiwindow-render
     paths:
       - .github/workflows/publish-river-beta-release.yml
 
@@ -13,16 +13,16 @@ permissions:
 
 jobs:
   publish:
-    if: github.ref == 'refs/heads/feature/river-1.6.0-beta.1-phase1-prep'
+    if: github.ref == 'refs/heads/feature/river-1.6.0-beta.2-multiwindow-render'
     runs-on: ubuntu-latest
     steps:
       - name: Download the verified installer from the successful CI run
         uses: actions/download-artifact@v4
         with:
-          name: river-1.6.0-beta.1-installer-x64
+          name: river-1.6.0-beta.2-installer-x64
           path: release-assets
           repository: ${{ github.repository }}
-          run-id: 48362955409
+          run-id: 48469701640
           github-token: ${{ github.token }}
 
       - name: Verify canonical installer and checksum
@@ -46,20 +46,20 @@ jobs:
           echo "sha256=$actual" >> "$GITHUB_OUTPUT"
           echo "size=$(stat -c '%s' "$installer")" >> "$GITHUB_OUTPUT"
 
-      - name: Create the public pre-release at the approved commit
+      - name: Create the public pre-release at the tested fix commit
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         shell: bash
         run: |
           set -euo pipefail
-          notes='Independent multi-window playback lets you play videos in separate player windows, each with its own playback session and HUD appearance.'
-          gh release create v1.6.0-beta.1 \
+          notes='Fixes multi-window playback: every video now renders inside its own River window instead of a separate VLC output window, and each window keeps an independent playback session, controls, and HUD appearance.'
+          gh release create v1.6.0-beta.2 \
             release-assets/River-Setup-x64.exe \
             release-assets/River-Setup-x64.exe.sha256 \
             --repo "$GITHUB_REPOSITORY" \
-            --target b76165ea827c20433cc309ec8df1e64451d8db7d \
-            --title 'River 1.6.0 Beta 1' \
+            --target ef7bd544abc8dadead65bc510895fed6d84e8e58 \
+            --title 'River 1.6.0 Beta 2' \
             --notes "$notes" \
             --prerelease
 
@@ -70,15 +70,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          release="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v1.6.0-beta.1")"
+          release="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v1.6.0-beta.2")"
           jq -e '
-            .tag_name == "v1.6.0-beta.1" and
-            .name == "River 1.6.0 Beta 1" and
+            .tag_name == "v1.6.0-beta.2" and
+            .name == "River 1.6.0 Beta 2" and
             .prerelease == true and
             ([.assets[].name] | sort) == ["River-Setup-x64.exe", "River-Setup-x64.exe.sha256"]
           ' <<< "$release" >/dev/null
 
-          ref="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v1.6.0-beta.1")"
+          ref="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v1.6.0-beta.2")"
           object_type="$(jq -r '.object.type' <<< "$ref")"
           object_sha="$(jq -r '.object.sha' <<< "$ref")"
           while [[ "$object_type" == 'tag' ]]; do
@@ -86,9 +86,9 @@ jobs:
             object_type="$(jq -r '.object.type' <<< "$tag_object")"
             object_sha="$(jq -r '.object.sha' <<< "$tag_object")"
           done
-          if [[ "$object_type" != 'commit' || "$object_sha" != 'b76165ea827c20433cc309ec8df1e64451d8db7d' ]]; then
-            echo "Release tag resolved to $object_type $object_sha, not the approved target." >&2
+          if [[ "$object_type" != 'commit' || "$object_sha" != 'ef7bd544abc8dadead65bc510895fed6d84e8e58' ]]; then
+            echo "Release tag resolved to $object_type $object_sha, not the tested fix commit." >&2
             exit 1
           fi
 
-          echo 'Verified pre-release v1.6.0-beta.1 at b76165ea827c20433cc309ec8df1e64451d8db7d with both canonical assets.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Verified pre-release v1.6.0-beta.2 at ef7bd544abc8dadead65bc510895fed6d84e8e58 with both canonical assets.' >> "$GITHUB_STEP_SUMMARY"
