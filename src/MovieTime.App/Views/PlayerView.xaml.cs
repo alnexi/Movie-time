@@ -1,5 +1,6 @@
 using System;
 using System.ComponentModel;
+using System.Runtime.InteropServices;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.UI.Xaml;
@@ -7,6 +8,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using MovieTime.App.Common;
 using MovieTime.App.Services;
 using MovieTime.App.ViewModels;
 using MovieTime.Core.Playback;
@@ -31,6 +33,12 @@ public sealed partial class PlayerView : UserControl
     private readonly System.Collections.Generic.Dictionary<uint, Windows.Foundation.Point> _touchPoints = new();
     private readonly System.Collections.Generic.Dictionary<uint, Windows.Foundation.Point> _touchInitialPoints = new();
     private long _lastSeekGestureTime;
+    private bool _isViewLoaded;
+    private bool _isPlaybackWindowActive;
+    private static readonly IntPtr ArrowCursorResource = new(32512);
+    private static readonly PlaybackCursorCoordinator<PlayerView> CursorCoordinator = new(
+        SetNativeCursor,
+        () => LoadSystemCursor(IntPtr.Zero, ArrowCursorResource));
 
     public static readonly DependencyProperty ViewModelProperty =
         DependencyProperty.Register(
@@ -148,6 +156,7 @@ public sealed partial class PlayerView : UserControl
             {
                 view.ResetInactivityTimer();
             }
+            view.SynchronizeMouseCursor();
         }
     }
 
@@ -165,6 +174,7 @@ public sealed partial class PlayerView : UserControl
 
     private void DetachViewModelEvents()
     {
+        RestoreMouseCursor();
         if (_subscribedViewModel != null)
         {
             _subscribedViewModel.PropertyChanged -= OnSubscribedViewModelPropertyChanged;
@@ -174,8 +184,44 @@ public sealed partial class PlayerView : UserControl
 
     private void OnSubscribedViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (sender is PlayerViewModel vm &&
-            string.Equals(e.PropertyName, nameof(PlayerViewModel.HudAppearance), StringComparison.Ordinal))
+        if (sender is not PlayerViewModel vm)
+        {
+            return;
+        }
+
+        bool hudVisibilityChanged = string.Equals(
+            e.PropertyName,
+            nameof(PlayerViewModel.IsControlsVisible),
+            StringComparison.Ordinal);
+        bool fullscreenChanged = string.Equals(
+            e.PropertyName,
+            nameof(PlayerViewModel.IsFullscreen),
+            StringComparison.Ordinal);
+        if (hudVisibilityChanged || fullscreenChanged)
+        {
+            void SynchronizeCursor()
+            {
+                if (fullscreenChanged && !vm.IsFullscreen)
+                {
+                    RestoreMouseCursor();
+                }
+                else
+                {
+                    SynchronizeMouseCursor();
+                }
+            }
+
+            if (DispatcherQueue != null && !DispatcherQueue.HasThreadAccess)
+            {
+                DispatcherQueue.TryEnqueue(SynchronizeCursor);
+            }
+            else
+            {
+                SynchronizeCursor();
+            }
+        }
+
+        if (string.Equals(e.PropertyName, nameof(PlayerViewModel.HudAppearance), StringComparison.Ordinal))
         {
             if (DispatcherQueue != null && !DispatcherQueue.HasThreadAccess)
             {
@@ -439,6 +485,7 @@ public sealed partial class PlayerView : UserControl
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
+        _isViewLoaded = true;
         if (ViewModel != null)
         {
             AttachViewModelEvents(ViewModel);
@@ -452,10 +499,13 @@ public sealed partial class PlayerView : UserControl
             ResetInactivityTimer();
             this.Focus(FocusState.Programmatic);
         }
+
+        SynchronizeMouseCursor();
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
+        _isViewLoaded = false;
         DetachViewModelEvents();
         _isUserDraggingSlider = false;
         _isUserDraggingVolumeSlider = false;
@@ -475,15 +525,27 @@ public sealed partial class PlayerView : UserControl
             }
             _lastMousePointerPosition = null;
             ResetInactivityTimer();
+            SynchronizeMouseCursor();
         }
         else
         {
             _isUserDraggingSlider = false;
             _isUserDraggingVolumeSlider = false;
             _lastMousePointerPosition = null;
+            RestoreMouseCursor();
             ViewModel?.StopHudInactivityTimer();
             _subtitleMenuCloseTimer.Stop();
         }
+    }
+
+    /// <summary>
+    /// Updates whether this player view's top-level window is active so cursor hiding never leaks
+    /// into another window or the desktop.
+    /// </summary>
+    public void SetPlaybackWindowActive(bool isActive)
+    {
+        _isPlaybackWindowActive = isActive;
+        SynchronizeMouseCursor();
     }
 
     /// <summary>
@@ -870,6 +932,47 @@ public sealed partial class PlayerView : UserControl
         }
     }
 
+    private void SynchronizeMouseCursor()
+    {
+        bool shouldHideCursor = _isViewLoaded &&
+                                _isPlaybackWindowActive &&
+                                this.Visibility == Visibility.Visible &&
+                                ViewModel is { IsControlsVisible: false };
+        if (shouldHideCursor)
+        {
+            HideMouseCursor();
+        }
+        else if (_isViewLoaded && _isPlaybackWindowActive && this.Visibility == Visibility.Visible)
+        {
+            RestoreCurrentCursorOwner();
+        }
+        else
+        {
+            RestoreMouseCursor();
+        }
+    }
+
+    private void RestoreCurrentCursorOwner()
+    {
+        CursorCoordinator.RestoreCurrent();
+    }
+
+    private void HideMouseCursor()
+    {
+        CursorCoordinator.Hide(this);
+    }
+
+    private void RestoreMouseCursor()
+    {
+        CursorCoordinator.Restore(this);
+    }
+
+    [DllImport("user32.dll", EntryPoint = "SetCursor", ExactSpelling = true)]
+    private static extern IntPtr SetNativeCursor(IntPtr cursor);
+
+    [DllImport("user32.dll", EntryPoint = "LoadCursorW", ExactSpelling = true)]
+    private static extern IntPtr LoadSystemCursor(IntPtr instance, IntPtr cursorName);
+
     private void ResetInactivityTimer()
     {
         if (this.Visibility != Visibility.Visible)
@@ -878,6 +981,7 @@ public sealed partial class PlayerView : UserControl
         }
 
         ViewModel?.TriggerInteraction();
+        SynchronizeMouseCursor();
     }
 
     private void OnVolumeSliderPointerPressed(object sender, PointerRoutedEventArgs e)

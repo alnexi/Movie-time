@@ -28,6 +28,7 @@ public sealed partial class MainWindow : Window
     private readonly PlaybackWindowRegistry<PlaybackWindow> _playbackWindows = new();
     private readonly System.Collections.Generic.List<System.Threading.Tasks.Task> _playbackWindowCleanupTasks = new();
     private bool _isClosingPlaybackWindows;
+    private bool _isWindowActive;
 
     /// <summary>
     /// Legacy alias for backward compatibility.
@@ -116,10 +117,16 @@ public sealed partial class MainWindow : Window
             UpdateNotificationViewModel.UpdateNowRequested += OnUpdateNowRequested;
         }
 
-        this.Activated += (s, e) => App.Logger?.LogInformation("MainWindow.Activated: WindowActivationState={State}", e.WindowActivationState);
+        this.Activated += (s, e) =>
+        {
+            _isWindowActive = e.WindowActivationState != WindowActivationState.Deactivated;
+            MainPlayerView.SetPlaybackWindowActive(_isWindowActive);
+            App.Logger?.LogInformation("MainWindow.Activated: WindowActivationState={State}", e.WindowActivationState);
+        };
         this.VisibilityChanged += (s, e) => App.Logger?.LogInformation("MainWindow.VisibilityChanged: Visible={Visible}", e.Visible);
         this.Closed += (s, e) =>
         {
+            MainPlayerView.SetPlaybackWindowActive(false);
             App.Logger?.LogInformation("MainWindow.Closed event fired on MainWindow.");
             SettingsViewModel.Dispose();
             UpdateNotificationViewModel?.Dispose();
@@ -413,6 +420,7 @@ public sealed partial class MainWindow : Window
 
         App.Logger?.LogInformation("NavigateToPlayer: Setting MainPlayerView.Visibility = Visible...");
         MainPlayerView.Visibility = Visibility.Visible;
+        MainPlayerView.SetPlaybackWindowActive(_isWindowActive);
         SyncUpdateBannerContext();
         MainPlayerView.FocusForPlayback();
 
@@ -441,6 +449,7 @@ public sealed partial class MainWindow : Window
         MainPlaylistsView.Visibility = Visibility.Collapsed;
 
         MainPlayerView.Visibility = Visibility.Visible;
+        MainPlayerView.SetPlaybackWindowActive(_isWindowActive);
         SyncUpdateBannerContext();
         MainPlayerView.FocusForPlayback();
         MainPlayerView.EnsureVideoSurfaceAttached();

@@ -71,6 +71,23 @@ public sealed class UpdateChannelTests : IDisposable
         Assert.Equal(expectedClassification, classification);
     }
 
+    [Fact]
+    public void RecommendedMouseCursorFixPreRelease_IsNewerThanCurrentStableAndClassifiedCorrectly()
+    {
+        const string recommendedVersion = "v1.6.1-rc.1";
+        bool parsed = UpdateChannelClassifier.TryParseAndClassify(
+            recommendedVersion,
+            out SemanticVersion? version,
+            out ReleaseChannelClassification classification);
+
+        Assert.True(parsed);
+        Assert.NotNull(version);
+        Assert.Equal(ReleaseChannelClassification.PreRelease, classification);
+        Assert.True(version > SemanticVersion.Parse("v1.6.0"));
+        Assert.True(UpdateChannelClassifier.IsEligibleForChannel(classification, UpdateChannel.PreRelease));
+        Assert.False(UpdateChannelClassifier.IsEligibleForChannel(classification, UpdateChannel.Stable));
+    }
+
     [Theory]
     [InlineData("v2.0.0-beta.01")]
     [InlineData("not-a-version")]

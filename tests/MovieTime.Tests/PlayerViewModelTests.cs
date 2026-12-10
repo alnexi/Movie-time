@@ -530,6 +530,27 @@ public sealed class PlayerViewModelTests : IDisposable
     }
 
     [Fact]
+    public void HudVisibilityChanges_NotifyPlayerViewToSynchronizeCursor()
+    {
+        var fakeTimer = new FakeHudInactivityTimer();
+        using var vm = CreateViewModel(hudInactivityTimer: fakeTimer);
+        var visibilityChanges = new List<bool>();
+        vm.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(vm.IsControlsVisible))
+            {
+                visibilityChanges.Add(vm.IsControlsVisible);
+            }
+        };
+
+        vm.TriggerInteraction();
+        fakeTimer.SimulateElapsed();
+        vm.TriggerInteraction();
+
+        Assert.Equal(new[] { false, true }, visibilityChanges);
+    }
+
+    [Fact]
     public void HudAutoHide_TimeoutIsExactly1000Milliseconds()
     {
         var fakeTimer = new FakeHudInactivityTimer();
