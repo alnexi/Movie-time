@@ -1,11 +1,13 @@
-name: Publish River 1.6.0 RC 1
+name: Publish River v1.6.1 RC 1
 
 on:
-  push:
+  workflow_run:
+    workflows:
+      - River Phase 1 Windows x64 CI
+    types:
+      - completed
     branches:
-      - feature/river-1.6.0-rc.1-ui-refinements
-    paths:
-      - .github/workflows/publish-river-rc-release.yml
+      - main
 
 permissions:
   actions: read
@@ -13,19 +15,96 @@ permissions:
 
 jobs:
   publish:
-    if: github.ref == 'refs/heads/feature/river-1.6.0-rc.1-ui-refinements'
+    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository }}
     runs-on: ubuntu-latest
+    env:
+      RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
     steps:
-      - name: Download the verified installer from the successful CI run
+      - name: Check out the tested commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Confirm the tested RC commit and preserve existing releases
+        id: guard
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          current_main="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')"
+          if [[ "$current_main" != "$RELEASE_SHA" ]]; then
+            echo 'skip=true' >> "$GITHUB_OUTPUT"
+            echo 'Skipping an outdated main-branch CI run.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          if ! grep -Fq 'public const string ApplicationVersion = "1.6.1-rc.1";' src/MovieTime.Core/AppConstants.cs ||
+             ! grep -Fq '<Version>1.6.1-rc.1</Version>' src/MovieTime.App/MovieTime.App.csproj; then
+            echo 'skip=true' >> "$GITHUB_OUTPUT"
+            echo 'Skipping: this commit is not the River v1.6.1-rc.1 release candidate.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/v1.6.1-rc.1" >/dev/null 2>&1 ||
+             gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v1.6.1-rc.1" >/dev/null 2>&1; then
+            echo 'v1.6.1-rc.1 already exists; refusing to replace or mutate a published release.' >&2
+            exit 1
+          fi
+
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest")"
+          jq -e '
+            .id == 476258677 and
+            .tag_name == "v1.6.0" and
+            .name == "River v1.6.0" and
+            .target_commitish == "889eb5247753ecb53c6641d7676e4bac6882a0b8" and
+            .draft == false and
+            .prerelease == false and
+            ([.assets[] | {name, size, digest}] | sort_by(.name)) == [
+              {"name":"River-Setup-x64.exe","size":197198681,"digest":"sha256:ea188b483b0675e738a2f7b2fb34a2dff3f552d3be3b3483a4fa3b94982e34ed"},
+              {"name":"River-Setup-x64.exe.sha256","size":86,"digest":"sha256:61a87cf2b86bf0b9066dc7a46750019c484834a0295b743b2d28928457cfaa04"}
+            ]
+          ' <<< "$latest" >/dev/null
+
+          stable_ref="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v1.6.0")"
+          object_type="$(jq -r '.object.type' <<< "$stable_ref")"
+          object_sha="$(jq -r '.object.sha' <<< "$stable_ref")"
+          while [[ "$object_type" == 'tag' ]]; do
+            tag_object="$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$object_sha")"
+            object_type="$(jq -r '.object.type' <<< "$tag_object")"
+            object_sha="$(jq -r '.object.sha' <<< "$tag_object")"
+          done
+          if [[ "$object_type" != 'commit' || "$object_sha" != '889eb5247753ecb53c6641d7676e4bac6882a0b8' ]]; then
+            echo 'Stable v1.6.0 no longer points to its verified commit.' >&2
+            exit 1
+          fi
+
+          releases="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100")"
+          jq -e '
+            all(.[]; .tag_name != "v1.6.1-rc.1") and length > 0
+          ' <<< "$releases" >/dev/null
+          jq '
+            map({
+              id, tag_name, name, target_commitish, draft, prerelease,
+              created_at, updated_at, published_at, body,
+              assets: ([.assets[]? | {id, name, size, digest, browser_download_url, created_at, updated_at}] | sort_by(.name))
+            }) | sort_by(.id)
+          ' <<< "$releases" > "$RUNNER_TEMP/preexisting-releases.json"
+          echo 'skip=false' >> "$GITHUB_OUTPUT"
+
+      - name: Download the verified installer from this successful CI run
+        if: steps.guard.outputs.skip == 'false'
         uses: actions/download-artifact@v4
         with:
-          name: river-1.6.0-rc.1-installer-x64
+          name: river-1.6.1-rc.1-installer-x64
           path: release-assets
           repository: ${{ github.repository }}
-          run-id: 48477642345
+          run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
 
-      - name: Verify canonical installer and checksum
+      - name: Verify the canonical installer and checksum
+        if: steps.guard.outputs.skip == 'false'
         id: verify
         shell: bash
         run: |
@@ -36,6 +115,7 @@ jobs:
           test -s "$checksum"
 
           actual="$(sha256sum "$installer" | awk '{print $1}')"
+          checksum_sha="$(sha256sum "$checksum" | awk '{print $1}')"
           expected_line="$actual  River-Setup-x64.exe"
           checksum_line="$(cat "$checksum")"
           if [[ "$checksum_line" != "$expected_line" ]]; then
@@ -44,41 +124,94 @@ jobs:
           fi
 
           echo "sha256=$actual" >> "$GITHUB_OUTPUT"
+          echo "checksum_sha256=$checksum_sha" >> "$GITHUB_OUTPUT"
           echo "size=$(stat -c '%s' "$installer")" >> "$GITHUB_OUTPUT"
+          echo "checksum_size=$(stat -c '%s' "$checksum")" >> "$GITHUB_OUTPUT"
 
-      - name: Create the public pre-release at the tested commit
+      - name: Publish the pre-release at the exact tested commit
+        if: steps.guard.outputs.skip == 'false'
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
+          INSTALLER_SHA: ${{ steps.verify.outputs.sha256 }}
+          INSTALLER_SIZE: ${{ steps.verify.outputs.size }}
         shell: bash
         run: |
           set -euo pipefail
-          notes='Refines the multi-window player: every playback window now has a dark title bar that keeps Minimize, Maximize/Restore, and Close, and independent windows no longer show the Back and Home controls that only work in the main window.'
-          gh release create v1.6.0-rc.1 \
+          current_main="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')"
+          if [[ "$current_main" != "$RELEASE_SHA" ]]; then
+            echo "Refusing to publish: main advanced from tested commit $RELEASE_SHA to $current_main." >&2
+            exit 1
+          fi
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/v1.6.1-rc.1" >/dev/null 2>&1 ||
+             gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v1.6.1-rc.1" >/dev/null 2>&1; then
+            echo 'v1.6.1-rc.1 appeared before publication; refusing to replace it.' >&2
+            exit 1
+          fi
+
+          notes="$(cat <<EOF
+          # River v1.6.1 RC 1 — Playback Cursor Auto-Hide
+
+          ## What's New
+          - Fixed the playback cursor lifecycle so the pointer hides with the player HUD and returns on pointer activity across primary and secondary playback windows.
+
+          ## Verification
+          - The full Windows x64 build, automated tests, and installer prerequisites passed in the main-branch CI run for commit $RELEASE_SHA.
+          - This release candidate uses the installer artifact produced by that exact successful CI run.
+
+          ## Installer integrity (SHA-256)
+          - Size: $INSTALLER_SIZE bytes
+
+          \`\`\`
+          $INSTALLER_SHA  River-Setup-x64.exe
+          \`\`\`
+          EOF
+          )"
+          gh release create v1.6.1-rc.1 \
             release-assets/River-Setup-x64.exe \
             release-assets/River-Setup-x64.exe.sha256 \
             --repo "$GITHUB_REPOSITORY" \
-            --target 60f1cd9a892a06ee60773f1ee6c7b75f5a6bbd8d \
-            --title 'River 1.6.0 RC 1' \
+            --target "$RELEASE_SHA" \
+            --title 'River 1.6.1 RC 1' \
             --notes "$notes" \
             --prerelease
 
-      - name: Verify release tag, target, pre-release flag, and assets
+      - name: Verify the pre-release, installer assets, stable Latest, and prior releases
+        if: steps.guard.outputs.skip == 'false'
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
+          INSTALLER_SHA: ${{ steps.verify.outputs.sha256 }}
+          CHECKSUM_SHA: ${{ steps.verify.outputs.checksum_sha256 }}
+          INSTALLER_SIZE: ${{ steps.verify.outputs.size }}
+          CHECKSUM_SIZE: ${{ steps.verify.outputs.checksum_size }}
         shell: bash
         run: |
           set -euo pipefail
-          release="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v1.6.0-rc.1")"
-          jq -e '
-            .tag_name == "v1.6.0-rc.1" and
-            .name == "River 1.6.0 RC 1" and
-            .prerelease == true and
-            ([.assets[].name] | sort) == ["River-Setup-x64.exe", "River-Setup-x64.exe.sha256"]
-          ' <<< "$release" >/dev/null
+          release="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v1.6.1-rc.1")"
+          base_url="https://github.com/$GITHUB_REPOSITORY/releases/download/v1.6.1-rc.1"
+          jq -e \
+            --arg sha "$RELEASE_SHA" \
+            --arg installer_sha "sha256:$INSTALLER_SHA" \
+            --arg checksum_sha "sha256:$CHECKSUM_SHA" \
+            --arg base_url "$base_url" \
+            --argjson installer_size "$INSTALLER_SIZE" \
+            --argjson checksum_size "$CHECKSUM_SIZE" '
+              .tag_name == "v1.6.1-rc.1" and
+              .name == "River 1.6.1 RC 1" and
+              .target_commitish == $sha and
+              .draft == false and
+              .prerelease == true and
+              ([.assets[].name] | sort) == ["River-Setup-x64.exe", "River-Setup-x64.exe.sha256"] and
+              ([.assets[] | select(.name == "River-Setup-x64.exe")][0] |
+                .size == $installer_size and
+                .digest == $installer_sha and
+                .browser_download_url == ($base_url + "/River-Setup-x64.exe")) and
+              ([.assets[] | select(.name == "River-Setup-x64.exe.sha256")][0] |
+                .size == $checksum_size and
+                .digest == $checksum_sha and
+                .browser_download_url == ($base_url + "/River-Setup-x64.exe.sha256"))
+            ' <<< "$release" >/dev/null
 
-          ref="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v1.6.0-rc.1")"
+          ref="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v1.6.1-rc.1")"
           object_type="$(jq -r '.object.type' <<< "$ref")"
           object_sha="$(jq -r '.object.sha' <<< "$ref")"
           while [[ "$object_type" == 'tag' ]]; do
@@ -86,9 +219,47 @@ jobs:
             object_type="$(jq -r '.object.type' <<< "$tag_object")"
             object_sha="$(jq -r '.object.sha' <<< "$tag_object")"
           done
-          if [[ "$object_type" != 'commit' || "$object_sha" != '60f1cd9a892a06ee60773f1ee6c7b75f5a6bbd8d' ]]; then
-            echo "Release tag resolved to $object_type $object_sha, not the tested commit." >&2
+          if [[ "$object_type" != 'commit' || "$object_sha" != "$RELEASE_SHA" ]]; then
+            echo "Release tag resolved to $object_type $object_sha, not tested commit $RELEASE_SHA." >&2
             exit 1
           fi
 
-          echo 'Verified pre-release v1.6.0-rc.1 at 60f1cd9a892a06ee60773f1ee6c7b75f5a6bbd8d with both canonical assets.' >> "$GITHUB_STEP_SUMMARY"
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest")"
+          jq -e '
+            .id == 476258677 and
+            .tag_name == "v1.6.0" and
+            .name == "River v1.6.0" and
+            .target_commitish == "889eb5247753ecb53c6641d7676e4bac6882a0b8" and
+            .draft == false and
+            .prerelease == false
+          ' <<< "$latest" >/dev/null
+
+          all_releases="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100")"
+          jq 'map({
+            id, tag_name, name, target_commitish, draft, prerelease,
+            created_at, updated_at, published_at, body,
+            assets: ([.assets[]? | {id, name, size, digest, browser_download_url, created_at, updated_at}] | sort_by(.name))
+          }) | sort_by(.id)' <<< "$all_releases" > "$RUNNER_TEMP/releases-after.json"
+          before_count="$(jq 'length' "$RUNNER_TEMP/preexisting-releases.json")"
+          after_count="$(jq 'length' "$RUNNER_TEMP/releases-after.json")"
+          if (( after_count != before_count + 1 )); then
+            echo "Expected exactly one additive release; found $before_count before and $after_count after." >&2
+            exit 1
+          fi
+          jq --slurpfile before "$RUNNER_TEMP/preexisting-releases.json" '
+            ($before[0] | map(.id)) as $old_ids |
+            map(select(.id as $id | ($old_ids | index($id)) != null))
+          ' "$RUNNER_TEMP/releases-after.json" > "$RUNNER_TEMP/previous-releases-after.json"
+          if ! cmp -s "$RUNNER_TEMP/preexisting-releases.json" "$RUNNER_TEMP/previous-releases-after.json"; then
+            echo 'One or more pre-existing GitHub releases changed during publication.' >&2
+            diff -u "$RUNNER_TEMP/preexisting-releases.json" "$RUNNER_TEMP/previous-releases-after.json" || true
+            exit 1
+          fi
+
+          {
+            echo "Verified pre-release v1.6.1-rc.1 at tested commit $RELEASE_SHA."
+            echo "Canonical installer size: $INSTALLER_SIZE bytes."
+            echo "Installer SHA-256: $INSTALLER_SHA."
+            echo 'The stable v1.6.0 release remains Latest, and all previously published releases are unchanged.'
+            echo 'Native Windows GUI cursor verification remains outstanding; CI uses automated tests.'
+          } >> "$GITHUB_STEP_SUMMARY"
