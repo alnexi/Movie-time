@@ -48,6 +48,17 @@ internal sealed class PlaybackCursorCoordinator<TOwner> where TOwner : class
         _owner = owner;
     }
 
+    public bool ReassertHidden(TOwner owner)
+    {
+        if (!_isHidden || !ReferenceEquals(_owner, owner))
+        {
+            return false;
+        }
+
+        _setCursor(IntPtr.Zero);
+        return true;
+    }
+
     public void Restore(TOwner owner)
     {
         if (!ReferenceEquals(_owner, owner))
