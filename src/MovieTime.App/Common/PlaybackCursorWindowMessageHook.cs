@@ -5,22 +5,22 @@ using System.Runtime.InteropServices;
 namespace MovieTime.App.Common;
 
 /// <summary>
-/// Keeps a playback window's client-area cursor hidden when Windows or WinUI processes WM_SETCURSOR.
+/// Reveals a playback window's hidden cursor when the pointer moves over its non-client area (title bar and frame),
+/// where the playback view receives no pointer events.
 /// </summary>
 internal sealed class PlaybackCursorWindowMessageHook : IDisposable
 {
-    private const uint WmSetCursor = 0x0020;
-    private const short HtClient = 1;
+    private const uint WmNcMouseMove = 0x00A0;
     private static readonly IntPtr SubclassId = new(1);
     private static readonly SubclassProcedure SubclassProcedureCallback = OnWindowMessage;
 
     private readonly IntPtr _windowHandle;
-    private readonly Func<bool> _reassertHiddenCursor;
+    private readonly Action _restoreCursor;
     private GCHandle _referenceHandle;
     private bool _isInstalled;
     private bool _isDisposed;
 
-    public PlaybackCursorWindowMessageHook(IntPtr windowHandle, Func<bool> reassertHiddenCursor)
+    public PlaybackCursorWindowMessageHook(IntPtr windowHandle, Action restoreCursor)
     {
         if (windowHandle == IntPtr.Zero)
         {
@@ -28,7 +28,7 @@ internal sealed class PlaybackCursorWindowMessageHook : IDisposable
         }
 
         _windowHandle = windowHandle;
-        _reassertHiddenCursor = reassertHiddenCursor ?? throw new ArgumentNullException(nameof(reassertHiddenCursor));
+        _restoreCursor = restoreCursor ?? throw new ArgumentNullException(nameof(restoreCursor));
         _referenceHandle = GCHandle.Alloc(this);
         try
         {
@@ -70,16 +70,14 @@ internal sealed class PlaybackCursorWindowMessageHook : IDisposable
         IntPtr subclassId,
         IntPtr referenceData)
     {
-        if (message == WmSetCursor && unchecked((short)(lParam.ToInt64() & 0xFFFF)) == HtClient)
+        if (message == WmNcMouseMove)
         {
             try
             {
                 var referenceHandle = GCHandle.FromIntPtr(referenceData);
-                if (referenceHandle.Target is PlaybackCursorWindowMessageHook hook &&
-                    !hook._isDisposed &&
-                    hook._reassertHiddenCursor())
+                if (referenceHandle.Target is PlaybackCursorWindowMessageHook hook && !hook._isDisposed)
                 {
-                    return new IntPtr(1);
+                    hook._restoreCursor();
                 }
             }
             catch

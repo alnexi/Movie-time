@@ -7,10 +7,10 @@ namespace MovieTime.Tests;
 public sealed class PlaybackCursorCoordinatorTests
 {
     [Fact]
-    public void Hide_TransfersOwnershipWithoutRestoringCursorBetweenWindows()
+    public void Hide_TransfersOwnershipWithoutShowingCursorBetweenWindows()
     {
-        var cursor = new FakeCursor(new IntPtr(1));
-        var coordinator = CreateCoordinator(cursor);
+        var display = new FakeCursorDisplay();
+        var coordinator = CreateCoordinator(display);
         var mainWindow = new object();
         var secondaryWindow = new object();
 
@@ -18,65 +18,67 @@ public sealed class PlaybackCursorCoordinatorTests
         coordinator.Hide(secondaryWindow);
         coordinator.Restore(mainWindow);
 
-        Assert.Equal(IntPtr.Zero, cursor.Current);
-        Assert.Equal(new[] { IntPtr.Zero }, cursor.SetCalls);
+        Assert.False(display.IsVisible);
+        Assert.Equal(new[] { false }, display.Requests);
 
         coordinator.Restore(secondaryWindow);
 
-        Assert.Equal(new IntPtr(1), cursor.Current);
-        Assert.Equal(new[] { IntPtr.Zero, new IntPtr(1) }, cursor.SetCalls);
+        Assert.True(display.IsVisible);
+        Assert.Equal(new[] { false, true }, display.Requests);
     }
 
     [Fact]
-    public void ReassertHidden_AppliesAfterFrameworkResetAndFollowsTransferredOwner()
+    public void CursorShapeResetWhileHidden_DoesNotRevealCursorOrRequestAnotherHide()
     {
-        var cursor = new FakeCursor(new IntPtr(1));
-        var coordinator = CreateCoordinator(cursor);
-        var mainWindow = new object();
-        var secondaryWindow = new object();
-        var frameworkArrow = new IntPtr(3);
+        var display = new FakeCursorDisplay();
+        var coordinator = CreateCoordinator(display);
+        var playbackWindow = new object();
 
-        coordinator.Hide(mainWindow);
-        cursor.ResetTo(frameworkArrow);
+        coordinator.Hide(playbackWindow);
+        display.ResetShape(new IntPtr(3)); // Windows or WinUI sets an arrow shape again.
+        coordinator.Hide(playbackWindow);  // Repeated hide requests from the same owner are no-ops.
 
-        Assert.True(coordinator.ReassertHidden(mainWindow));
-        Assert.Equal(IntPtr.Zero, cursor.Current);
+        Assert.False(display.IsVisible);
+        Assert.Equal(new IntPtr(3), display.Shape);
+        Assert.Equal(new[] { false }, display.Requests);
+    }
 
-        cursor.ResetTo(frameworkArrow);
-        coordinator.Hide(secondaryWindow);
+    [Fact]
+    public void Hide_IsIdempotentForRepeatedCallsFromOneWindow()
+    {
+        var display = new FakeCursorDisplay();
+        var coordinator = CreateCoordinator(display);
+        var playbackWindow = new object();
 
-        Assert.False(coordinator.ReassertHidden(mainWindow));
-        Assert.Equal(frameworkArrow, cursor.Current);
-        Assert.True(coordinator.ReassertHidden(secondaryWindow));
-        Assert.Equal(IntPtr.Zero, cursor.Current);
+        coordinator.Hide(playbackWindow);
+        coordinator.Hide(playbackWindow);
+        coordinator.Hide(playbackWindow);
+        coordinator.Restore(playbackWindow);
 
-        coordinator.Restore(mainWindow);
-        coordinator.Restore(secondaryWindow);
-
-        Assert.Equal(new IntPtr(1), cursor.Current);
-        Assert.Equal(new[] { IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, new IntPtr(1) }, cursor.SetCalls);
+        Assert.True(display.IsVisible);
+        Assert.Equal(new[] { false, true }, display.Requests);
     }
 
     [Fact]
     public void Restore_IsSafeWhenOwnerReleasesMoreThanOnce()
     {
-        var cursor = new FakeCursor(new IntPtr(1));
-        var coordinator = CreateCoordinator(cursor);
+        var display = new FakeCursorDisplay();
+        var coordinator = CreateCoordinator(display);
         var playbackWindow = new object();
 
         coordinator.Hide(playbackWindow);
         coordinator.Restore(playbackWindow);
         coordinator.Restore(playbackWindow);
 
-        Assert.Equal(new IntPtr(1), cursor.Current);
-        Assert.Equal(new[] { IntPtr.Zero, new IntPtr(1) }, cursor.SetCalls);
+        Assert.True(display.IsVisible);
+        Assert.Equal(new[] { false, true }, display.Requests);
     }
 
     [Fact]
-    public void ReleasingAllWindows_RestoresCursorWhenLastOwnerReleases()
+    public void ReleasingAllWindows_RevealsCursorOnlyWhenLastOwnerReleases()
     {
-        var cursor = new FakeCursor(new IntPtr(1));
-        var coordinator = CreateCoordinator(cursor);
+        var display = new FakeCursorDisplay();
+        var coordinator = CreateCoordinator(display);
         var windows = new[] { new object(), new object(), new object() };
 
         foreach (var window in windows)
@@ -86,34 +88,125 @@ public sealed class PlaybackCursorCoordinatorTests
 
         coordinator.Restore(windows[0]);
         coordinator.Restore(windows[1]);
-        Assert.Equal(IntPtr.Zero, cursor.Current);
+        Assert.False(display.IsVisible);
 
         coordinator.Restore(windows[2]);
 
-        Assert.Equal(new IntPtr(1), cursor.Current);
-        Assert.Equal(new[] { IntPtr.Zero, new IntPtr(1) }, cursor.SetCalls);
+        Assert.True(display.IsVisible);
+        Assert.Equal(new[] { false, true }, display.Requests);
     }
 
-    private static PlaybackCursorCoordinator<object> CreateCoordinator(FakeCursor cursor)
+    [Fact]
+    public void RestoreCurrent_WithoutHiddenOwner_DoesNotTouchCursor()
     {
-        return new PlaybackCursorCoordinator<object>(cursor.Set, cursor.LoadFallback);
+        var display = new FakeCursorDisplay();
+        var coordinator = CreateCoordinator(display);
+
+        coordinator.RestoreCurrent();
+
+        Assert.True(display.IsVisible);
+        Assert.Empty(display.Requests);
     }
 
-    private sealed class FakeCursor(IntPtr initialCursor)
+    [Fact]
+    public void RepeatedHudHideAndShowCycles_KeepDisplayCounterBalanced()
     {
-        public IntPtr Current { get; private set; } = initialCursor;
-        public List<IntPtr> SetCalls { get; } = new();
+        var display = new FakeCursorDisplay();
+        var coordinator = CreateCoordinator(display);
+        var playbackWindow = new object();
 
-        public IntPtr Set(IntPtr cursor)
+        for (int cycle = 0; cycle < 3; cycle++)
         {
-            SetCalls.Add(cursor);
-            IntPtr previousCursor = Current;
-            Current = cursor;
-            return previousCursor;
+            coordinator.Hide(playbackWindow);
+            Assert.False(display.IsVisible);
+
+            coordinator.RestoreCurrent();
+            Assert.True(display.IsVisible);
         }
 
-        public void ResetTo(IntPtr cursor) => Current = cursor;
+        Assert.Equal(new[] { false, true, false, true, false, true }, display.Requests);
+        Assert.Equal(0, display.DisplayCount);
+    }
 
-        public IntPtr LoadFallback() => new(2);
+    [Fact]
+    public void NonOwnerWindow_CannotRevealCursorHiddenByAnotherWindow()
+    {
+        var display = new FakeCursorDisplay();
+        var coordinator = CreateCoordinator(display);
+        var hiddenWindow = new object();
+        var otherWindow = new object();
+
+        coordinator.Hide(hiddenWindow);
+        coordinator.Restore(otherWindow);
+
+        Assert.False(display.IsVisible);
+        Assert.Equal(new[] { false }, display.Requests);
+
+        coordinator.Restore(hiddenWindow);
+
+        Assert.True(display.IsVisible);
+        Assert.Equal(new[] { false, true }, display.Requests);
+    }
+
+    [Fact]
+    public void WrappedHudCycle_RestoreCurrentThenOwnerRestore_DoesNotRevealTwice()
+    {
+        var display = new FakeCursorDisplay();
+        var coordinator = CreateCoordinator(display);
+        var playbackWindow = new object();
+
+        coordinator.Hide(playbackWindow);
+        coordinator.RestoreCurrent();
+        coordinator.Restore(playbackWindow);
+
+        // A stale owner must not push the display counter above zero.
+        Assert.Equal(0, display.DisplayCount);
+        Assert.Equal(new[] { false, true }, display.Requests);
+    }
+
+    [Fact]
+    public void ManyHidesFromDifferentWindows_NeverDecrementBelowMinusOne()
+    {
+        var display = new FakeCursorDisplay();
+        var coordinator = CreateCoordinator(display);
+        var windows = new[] { new object(), new object(), new object(), new object() };
+
+        foreach (var window in windows)
+        {
+            coordinator.Hide(window);
+        }
+
+        Assert.Equal(-1, display.DisplayCount);
+        Assert.Equal(new[] { false }, display.Requests);
+
+        coordinator.Restore(windows[^1]);
+
+        Assert.Equal(0, display.DisplayCount);
+        Assert.Equal(new[] { false, true }, display.Requests);
+    }
+
+    private static PlaybackCursorCoordinator<object> CreateCoordinator(FakeCursorDisplay display)
+    {
+        return new PlaybackCursorCoordinator<object>(display.SetVisible);
+    }
+
+    /// <summary>
+    /// Models the Win32 display counter: ShowCursor(FALSE) decrements it, ShowCursor(TRUE) increments it, and the cursor
+    /// is visible while it is 0 or greater. The cursor shape is tracked separately, as SetCursor does.
+    /// </summary>
+    private sealed class FakeCursorDisplay
+    {
+        public List<bool> Requests { get; } = new();
+        public IntPtr Shape { get; private set; } = new(1);
+        public int DisplayCount { get; private set; }
+        public bool IsVisible => DisplayCount >= 0;
+
+        public void SetVisible(bool visible)
+        {
+            Requests.Add(visible);
+            DisplayCount += visible ? 1 : -1;
+        }
+
+        public void ResetShape(IntPtr shape) => Shape = shape;
     }
 }
