@@ -62,9 +62,11 @@ public sealed partial class MainWindow : Window
 
         try
         {
+            var windowHandle = WinRT.Interop.WindowNative.GetWindowHandle(this);
+            MainPlayerView.UseCursorWindow(windowHandle);
             _cursorMessageHook = new PlaybackCursorWindowMessageHook(
-                WinRT.Interop.WindowNative.GetWindowHandle(this),
-                MainPlayerView.ReassertHiddenCursor);
+                windowHandle,
+                MainPlayerView.RestoreCursorFromNonClientPointer);
         }
         catch (Exception ex)
         {

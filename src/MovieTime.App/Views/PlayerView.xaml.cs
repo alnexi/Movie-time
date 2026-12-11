@@ -35,10 +35,8 @@ public sealed partial class PlayerView : UserControl
     private long _lastSeekGestureTime;
     private bool _isViewLoaded;
     private bool _isPlaybackWindowActive;
-    private static readonly IntPtr ArrowCursorResource = new(32512);
-    private static readonly PlaybackCursorCoordinator<PlayerView> CursorCoordinator = new(
-        SetNativeCursor,
-        () => LoadSystemCursor(IntPtr.Zero, ArrowCursorResource));
+    private static readonly PlaybackCursorCoordinator<PlayerView> CursorCoordinator = new(SetNativeCursorVisible);
+    private IntPtr _cursorWindowHandle;
 
     public static readonly DependencyProperty ViewModelProperty =
         DependencyProperty.Register(
@@ -92,6 +90,10 @@ public sealed partial class PlayerView : UserControl
         this.AddHandler(
             UIElement.PointerWheelChangedEvent,
             new PointerEventHandler(OnPointerWheelChanged),
+            handledEventsToo: true);
+        this.AddHandler(
+            UIElement.PointerExitedEvent,
+            new PointerEventHandler(OnPointerExited),
             handledEventsToo: true);
 
         // Register volume slider pointer handlers with handledEventsToo: true
@@ -741,7 +743,6 @@ public sealed partial class PlayerView : UserControl
                 Math.Abs(currentPos.X - lastPos.X) < 0.5 &&
                 Math.Abs(currentPos.Y - lastPos.Y) < 0.5)
             {
-                ReassertHiddenCursor();
                 return;
             }
 
@@ -753,6 +754,16 @@ public sealed partial class PlayerView : UserControl
     private void OnPointerWheelChanged(object sender, PointerRoutedEventArgs e)
     {
         ResetInactivityTimer();
+    }
+
+    private void OnPointerExited(object sender, PointerRoutedEventArgs e)
+    {
+        // A child element can report an exit while the pointer is still over the player, so only
+        // reveal the cursor once the pointer has actually left the client area.
+        if (!IsCursorInsideClientArea())
+        {
+            RestoreMouseCursor();
+        }
     }
 
     private void OnPointerReleased(object sender, PointerRoutedEventArgs e)
@@ -938,7 +949,8 @@ public sealed partial class PlayerView : UserControl
         bool shouldHideCursor = _isViewLoaded &&
                                 _isPlaybackWindowActive &&
                                 this.Visibility == Visibility.Visible &&
-                                ViewModel is { IsControlsVisible: false };
+                                ViewModel is { IsControlsVisible: false } &&
+                                IsPointerInsideClientArea();
         if (shouldHideCursor)
         {
             HideMouseCursor();
@@ -968,20 +980,79 @@ public sealed partial class PlayerView : UserControl
         CursorCoordinator.Restore(this);
     }
 
-    internal bool ReassertHiddenCursor()
+    /// <summary>
+    /// Stores the top-level window handle used to decide whether the pointer is still inside this playback window.
+    /// </summary>
+    public void UseCursorWindow(IntPtr windowHandle)
     {
-        return _isViewLoaded &&
-               _isPlaybackWindowActive &&
-               this.Visibility == Visibility.Visible &&
-               ViewModel is { IsControlsVisible: false } &&
-               CursorCoordinator.ReassertHidden(this);
+        _cursorWindowHandle = windowHandle;
     }
 
-    [DllImport("user32.dll", EntryPoint = "SetCursor", ExactSpelling = true)]
-    private static extern IntPtr SetNativeCursor(IntPtr cursor);
+    internal void RestoreCursorFromNonClientPointer()
+    {
+        // The non-client pointer can be over any playback window, so reveal the shared cursor regardless of owner.
+        CursorCoordinator.RestoreCurrent();
+    }
 
-    [DllImport("user32.dll", EntryPoint = "LoadCursorW", ExactSpelling = true)]
-    private static extern IntPtr LoadSystemCursor(IntPtr instance, IntPtr cursorName);
+    private bool IsPointerInsideClientArea()
+    {
+        return _cursorWindowHandle == IntPtr.Zero || IsCursorInsideClientArea();
+    }
+
+    private bool IsCursorInsideClientArea()
+    {
+        if (_cursorWindowHandle == IntPtr.Zero ||
+            !GetCursorPos(out NativePoint point) ||
+            !GetClientRect(_cursorWindowHandle, out NativeRect clientRect))
+        {
+            return false;
+        }
+
+        var origin = new NativePoint { X = 0, Y = 0 };
+        if (!ClientToScreen(_cursorWindowHandle, ref origin))
+        {
+            return false;
+        }
+
+        return point.X >= origin.X && point.X < origin.X + clientRect.Right &&
+               point.Y >= origin.Y && point.Y < origin.Y + clientRect.Bottom;
+    }
+
+    private static void SetNativeCursorVisible(bool visible)
+    {
+        ShowCursor(visible);
+    }
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern int ShowCursor([MarshalAs(UnmanagedType.Bool)] bool show);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetCursorPos(out NativePoint point);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetClientRect(IntPtr windowHandle, out NativeRect rect);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ClientToScreen(IntPtr windowHandle, ref NativePoint point);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint
+    {
+        public int X;
+        public int Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
 
     private void ResetInactivityTimer()
     {
