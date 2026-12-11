@@ -955,19 +955,12 @@ public sealed partial class PlayerView : UserControl
         {
             HideMouseCursor();
         }
-        else if (_isViewLoaded && _isPlaybackWindowActive && this.Visibility == Visibility.Visible)
-        {
-            RestoreCurrentCursorOwner();
-        }
         else
         {
+            // A view only ever releases its own hide, so it can never reveal the cursor that another
+            // playback window is keeping hidden for its own auto-hidden HUD.
             RestoreMouseCursor();
         }
-    }
-
-    private void RestoreCurrentCursorOwner()
-    {
-        CursorCoordinator.RestoreCurrent();
     }
 
     private void HideMouseCursor()

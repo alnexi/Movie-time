@@ -125,6 +125,64 @@ public sealed class PlaybackCursorCoordinatorTests
         }
 
         Assert.Equal(new[] { false, true, false, true, false, true }, display.Requests);
+        Assert.Equal(0, display.DisplayCount);
+    }
+
+    [Fact]
+    public void NonOwnerWindow_CannotRevealCursorHiddenByAnotherWindow()
+    {
+        var display = new FakeCursorDisplay();
+        var coordinator = CreateCoordinator(display);
+        var hiddenWindow = new object();
+        var otherWindow = new object();
+
+        coordinator.Hide(hiddenWindow);
+        coordinator.Restore(otherWindow);
+
+        Assert.False(display.IsVisible);
+        Assert.Equal(new[] { false }, display.Requests);
+
+        coordinator.Restore(hiddenWindow);
+
+        Assert.True(display.IsVisible);
+        Assert.Equal(new[] { false, true }, display.Requests);
+    }
+
+    [Fact]
+    public void WrappedHudCycle_RestoreCurrentThenOwnerRestore_DoesNotRevealTwice()
+    {
+        var display = new FakeCursorDisplay();
+        var coordinator = CreateCoordinator(display);
+        var playbackWindow = new object();
+
+        coordinator.Hide(playbackWindow);
+        coordinator.RestoreCurrent();
+        coordinator.Restore(playbackWindow);
+
+        // A stale owner must not push the display counter above zero.
+        Assert.Equal(0, display.DisplayCount);
+        Assert.Equal(new[] { false, true }, display.Requests);
+    }
+
+    [Fact]
+    public void ManyHidesFromDifferentWindows_NeverDecrementBelowMinusOne()
+    {
+        var display = new FakeCursorDisplay();
+        var coordinator = CreateCoordinator(display);
+        var windows = new[] { new object(), new object(), new object(), new object() };
+
+        foreach (var window in windows)
+        {
+            coordinator.Hide(window);
+        }
+
+        Assert.Equal(-1, display.DisplayCount);
+        Assert.Equal(new[] { false }, display.Requests);
+
+        coordinator.Restore(windows[^1]);
+
+        Assert.Equal(0, display.DisplayCount);
+        Assert.Equal(new[] { false, true }, display.Requests);
     }
 
     private static PlaybackCursorCoordinator<object> CreateCoordinator(FakeCursorDisplay display)
@@ -138,16 +196,15 @@ public sealed class PlaybackCursorCoordinatorTests
     /// </summary>
     private sealed class FakeCursorDisplay
     {
-        private int _displayCount;
-
         public List<bool> Requests { get; } = new();
         public IntPtr Shape { get; private set; } = new(1);
-        public bool IsVisible => _displayCount >= 0;
+        public int DisplayCount { get; private set; }
+        public bool IsVisible => DisplayCount >= 0;
 
         public void SetVisible(bool visible)
         {
             Requests.Add(visible);
-            _displayCount += visible ? 1 : -1;
+            DisplayCount += visible ? 1 : -1;
         }
 
         public void ResetShape(IntPtr shape) => Shape = shape;
