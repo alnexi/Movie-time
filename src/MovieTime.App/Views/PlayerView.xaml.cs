@@ -8,6 +8,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
 using MovieTime.App.Common;
 using MovieTime.App.Services;
 using MovieTime.App.ViewModels;
@@ -36,6 +37,7 @@ public sealed partial class PlayerView : UserControl
     private long _lastSeekGestureTime;
     private bool _isViewLoaded;
     private bool _isPlaybackWindowActive;
+    private Storyboard? _minimalHudStoryboard;
     private static readonly PlaybackCursorCoordinator<PlayerView> CursorCoordinator = new(SetNativeCursorVisible);
     private IntPtr _cursorWindowHandle;
 
@@ -196,6 +198,10 @@ public sealed partial class PlayerView : UserControl
             {
                 view.AttachViewModelEvents(nextVm);
                 view.ApplyHudAppearance(nextVm.HudAppearance);
+                if (view._isViewLoaded)
+                {
+                    view.UpdateMinimalHudVisibility(nextVm.IsMinimalHudVisible, animate: true);
+                }
             }
             if (view.Visibility == Visibility.Visible)
             {
@@ -275,6 +281,23 @@ public sealed partial class PlayerView : UserControl
             else
             {
                 ApplyHudAppearance(vm.HudAppearance);
+            }
+        }
+
+        if (string.Equals(e.PropertyName, nameof(PlayerViewModel.IsMinimalHudVisible), StringComparison.Ordinal))
+        {
+            void UpdateMinimalHud()
+            {
+                UpdateMinimalHudVisibility(vm.IsMinimalHudVisible, animate: _isViewLoaded);
+            }
+
+            if (DispatcherQueue != null && !DispatcherQueue.HasThreadAccess)
+            {
+                DispatcherQueue.TryEnqueue(UpdateMinimalHud);
+            }
+            else
+            {
+                UpdateMinimalHud();
             }
         }
     }
@@ -370,27 +393,112 @@ public sealed partial class PlayerView : UserControl
             BottomScrimStop3.Color = Color.FromArgb(0xEB, 0x02, 0x02, 0x05);
         }
 
-        // The Minimal HUD shares the appearance modes but uses a single surface, so both modes are
-        // applied to that surface instead of to per-pill brushes.
-        if (MinimalControlBarBorder != null)
+        // Minimal Tinted and Liquid Glass layouts share one continuous capsule surface.
+        if (MinimalHudCapsuleBorder != null)
         {
-            MinimalControlBarBorder.Background = isTransparent
+            MinimalHudCapsuleBorder.Background = isTransparent
                 ? this.Resources["LiquidGlassSurfaceBrush"] as Brush
                 : this.Resources["HudTintedPillBrush"] as Brush;
-            MinimalControlBarBorder.BorderBrush = isTransparent
+            MinimalHudCapsuleBorder.BorderBrush = isTransparent
                 ? this.Resources["LiquidGlassBorderBrush"] as Brush
                 : this.Resources["HudTintedPillBorderBrush"] as Brush;
         }
+    }
 
-        if (MinimalPlayPauseSurfaceBorder != null)
+    private void UpdateMinimalHudVisibility(bool isVisible, bool animate)
+    {
+        if (MinimalHudRoot == null || MinimalHudTransform == null)
         {
-            MinimalPlayPauseSurfaceBorder.Background = isTransparent
-                ? this.Resources["LiquidGlassSurfaceBrush"] as Brush
-                : this.Resources["HudTintedPlayBrush"] as Brush;
-            MinimalPlayPauseSurfaceBorder.BorderBrush = isTransparent
-                ? this.Resources["LiquidGlassBorderBrush"] as Brush
-                : this.Resources["HudTintedPlayBorderBrush"] as Brush;
+            return;
         }
+
+        double currentOpacity = MinimalHudRoot.Opacity;
+        double currentTranslateY = MinimalHudTransform.TranslateY;
+        var previousStoryboard = _minimalHudStoryboard;
+        _minimalHudStoryboard = null;
+        previousStoryboard?.Stop();
+        MinimalHudRoot.Opacity = currentOpacity;
+        MinimalHudTransform.TranslateY = currentTranslateY;
+
+        if (isVisible)
+        {
+            if (MinimalHudRoot.Visibility == Visibility.Collapsed)
+            {
+                MinimalHudRoot.Opacity = 0;
+                MinimalHudTransform.TranslateY = 18;
+            }
+
+            MinimalHudRoot.Visibility = Visibility.Visible;
+            MinimalHudRoot.IsHitTestVisible = true;
+        }
+        else
+        {
+            MinimalHudRoot.IsHitTestVisible = false;
+            if (MinimalHudRoot.Visibility == Visibility.Collapsed)
+            {
+                return;
+            }
+        }
+
+        if (!animate)
+        {
+            MinimalHudRoot.Opacity = isVisible ? 1 : 0;
+            MinimalHudTransform.TranslateY = isVisible ? 0 : 18;
+            MinimalHudRoot.Visibility = isVisible ? Visibility.Visible : Visibility.Collapsed;
+            return;
+        }
+
+        var storyboard = new Storyboard();
+        var easing = new CubicEase
+        {
+            EasingMode = isVisible ? EasingMode.EaseOut : EasingMode.EaseIn
+        };
+        var duration = new Duration(TimeSpan.FromMilliseconds(isVisible ? 220 : 170));
+        var opacityAnimation = new DoubleAnimation
+        {
+            From = MinimalHudRoot.Opacity,
+            To = isVisible ? 1 : 0,
+            Duration = duration,
+            EasingFunction = easing
+        };
+        Storyboard.SetTarget(opacityAnimation, MinimalHudRoot);
+        Storyboard.SetTargetProperty(opacityAnimation, "Opacity");
+        storyboard.Children.Add(opacityAnimation);
+
+        var translateAnimation = new DoubleAnimation
+        {
+            From = MinimalHudTransform.TranslateY,
+            To = isVisible ? 0 : 18,
+            Duration = duration,
+            EasingFunction = easing
+        };
+        Storyboard.SetTarget(translateAnimation, MinimalHudTransform);
+        Storyboard.SetTargetProperty(translateAnimation, "TranslateY");
+        storyboard.Children.Add(translateAnimation);
+
+        _minimalHudStoryboard = storyboard;
+        storyboard.Completed += (_, _) =>
+        {
+            if (!ReferenceEquals(_minimalHudStoryboard, storyboard))
+            {
+                return;
+            }
+
+            _minimalHudStoryboard = null;
+            if (ViewModel?.IsMinimalHudVisible != isVisible)
+            {
+                return;
+            }
+
+            storyboard.Stop();
+            MinimalHudRoot.Opacity = isVisible ? 1 : 0;
+            MinimalHudTransform.TranslateY = isVisible ? 0 : 18;
+            if (!isVisible)
+            {
+                MinimalHudRoot.Visibility = Visibility.Collapsed;
+            }
+        };
+        storyboard.Begin();
     }
 
     /// <summary>
@@ -557,6 +665,11 @@ public sealed partial class PlayerView : UserControl
         {
             AttachViewModelEvents(ViewModel);
             ApplyHudAppearance(ViewModel.HudAppearance);
+            UpdateMinimalHudVisibility(ViewModel.IsMinimalHudVisible, animate: true);
+        }
+        else
+        {
+            UpdateMinimalHudVisibility(false, animate: false);
         }
 
         if (this.Visibility == Visibility.Visible)
@@ -579,6 +692,7 @@ public sealed partial class PlayerView : UserControl
         _lastMousePointerPosition = null;
         ViewModel?.StopHudInactivityTimer();
         _subtitleMenuCloseTimer.Stop();
+        UpdateMinimalHudVisibility(false, animate: false);
     }
 
     private void OnVisibilityChanged(DependencyObject sender, DependencyProperty dp)
@@ -592,6 +706,10 @@ public sealed partial class PlayerView : UserControl
             }
             _lastMousePointerPosition = null;
             ResetInactivityTimer();
+            if (ViewModel?.IsMinimalHudVisible == true && MinimalHudRoot.Visibility == Visibility.Collapsed)
+            {
+                UpdateMinimalHudVisibility(true, animate: true);
+            }
             SynchronizeMouseCursor();
         }
         else
@@ -602,6 +720,7 @@ public sealed partial class PlayerView : UserControl
             RestoreMouseCursor();
             ViewModel?.StopHudInactivityTimer();
             _subtitleMenuCloseTimer.Stop();
+            UpdateMinimalHudVisibility(false, animate: false);
         }
     }
 

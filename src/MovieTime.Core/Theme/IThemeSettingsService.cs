@@ -54,6 +54,11 @@ public interface IThemeSettingsService
     Task UpdatePlayerHudStyleAsync(PlayerHudStyle style);
 
     /// <summary>
+    /// Updates and persists the Minimal player HUD size percentage.
+    /// </summary>
+    Task UpdatePlayerHudSizeAsync(int sizePercent);
+
+    /// <summary>
     /// Flushes any pending debounced disk writes immediately.
     /// </summary>
     Task FlushPendingSavesAsync();

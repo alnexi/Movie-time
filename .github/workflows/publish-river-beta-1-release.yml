@@ -1,4 +1,4 @@
-name: Publish River v1.6.1 Beta 1
+name: Publish River v1.7.0 Beta 1
 
 on:
   workflow_run:
@@ -40,16 +40,16 @@ jobs:
             exit 0
           fi
 
-          if ! grep -Fq 'public const string ApplicationVersion = "1.6.1-beta.1";' src/MovieTime.Core/AppConstants.cs ||
-             ! grep -Fq '<Version>1.6.1-beta.1</Version>' src/MovieTime.App/MovieTime.App.csproj; then
+          if ! grep -Fq 'public const string ApplicationVersion = "1.7.0-beta.1";' src/MovieTime.Core/AppConstants.cs ||
+             ! grep -Fq '<Version>1.7.0-beta.1</Version>' src/MovieTime.App/MovieTime.App.csproj; then
             echo 'skip=true' >> "$GITHUB_OUTPUT"
-            echo 'Skipping: this commit is not the River v1.6.1-beta.1 developer beta.' >> "$GITHUB_STEP_SUMMARY"
+            echo 'Skipping: this commit is not the River v1.7.0-beta.1 developer beta.' >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
 
-          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/v1.6.1-beta.1" >/dev/null 2>&1 ||
-             gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v1.6.1-beta.1" >/dev/null 2>&1; then
-            echo 'v1.6.1-beta.1 already exists; refusing to replace or mutate a published release.' >&2
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/v1.7.0-beta.1" >/dev/null 2>&1 ||
+             gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v1.7.0-beta.1" >/dev/null 2>&1; then
+            echo 'v1.7.0-beta.1 already exists; refusing to replace or mutate a published release.' >&2
             exit 1
           fi
 
@@ -82,7 +82,7 @@ jobs:
 
           releases="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100")"
           jq -e '
-            all(.[]; .tag_name != "v1.6.1-beta.1") and length > 0
+            all(.[]; .tag_name != "v1.7.0-beta.1") and length > 0
           ' <<< "$releases" >/dev/null
           jq '
             map({
@@ -97,7 +97,7 @@ jobs:
         if: steps.guard.outputs.skip == 'false'
         uses: actions/download-artifact@v4
         with:
-          name: river-1.6.1-beta.1-installer-x64
+          name: river-1.7.0-beta.1-installer-x64
           path: release-assets
           repository: ${{ github.repository }}
           run-id: ${{ github.event.workflow_run.id }}
@@ -142,19 +142,20 @@ jobs:
             echo "Refusing to publish: main advanced from tested commit $RELEASE_SHA to $current_main." >&2
             exit 1
           fi
-          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/v1.6.1-beta.1" >/dev/null 2>&1 ||
-             gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v1.6.1-beta.1" >/dev/null 2>&1; then
-            echo 'v1.6.1-beta.1 appeared before publication; refusing to replace it.' >&2
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/v1.7.0-beta.1" >/dev/null 2>&1 ||
+             gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v1.7.0-beta.1" >/dev/null 2>&1; then
+            echo 'v1.7.0-beta.1 appeared before publication; refusing to replace it.' >&2
             exit 1
           fi
 
           notes="$(cat <<EOF
-          # River v1.6.1 Beta 1 — Dual Player HUD Styles
+          # River 1.7.0 Beta 1 — Minimal HUD Floating Capsule
 
           ## What's New
-          - Added a **HUD Style** setting under **Settings → Player** with two layouts: **Classic**, River's existing HUD, and **Minimal**, a full-width timeline above a single control bar.
-          - HUD style and HUD appearance are independent, so both styles work with **Tinted** and **Liquid Glass**, and both apply live to every open playback window.
-          - Existing settings files load as Classic, so current users keep the HUD they already have.
+          - Redesigned **Minimal** as one compact floating capsule, with current time, timeline, and duration above streamlined playback controls.
+          - Added persistent **HUD Size** in **Settings → Player**, adjustable from 50% to 150% in 5% increments. Size changes apply live to all open playback windows; **Classic** keeps its original geometry.
+          - **HUD Style** and **HUD Appearance** remain independent: both layouts work with **Tinted** and **Liquid Glass**, with consistent capsule geometry.
+          - Minimal HUD entrance and exit motion follows the existing visibility and inactivity lifecycle.
 
           ## Verification
           - The full Windows x64 build, automated tests, and installer prerequisites passed in the main-branch CI run for commit $RELEASE_SHA.
@@ -168,12 +169,12 @@ jobs:
           \`\`\`
           EOF
           )"
-          gh release create v1.6.1-beta.1 \
+          gh release create v1.7.0-beta.1 \
             release-assets/River-Setup-x64.exe \
             release-assets/River-Setup-x64.exe.sha256 \
             --repo "$GITHUB_REPOSITORY" \
             --target "$RELEASE_SHA" \
-            --title 'River 1.6.1 Beta 1' \
+            --title 'River 1.7.0 Beta 1' \
             --notes "$notes" \
             --prerelease
 
@@ -188,8 +189,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          release="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v1.6.1-beta.1")"
-          base_url="https://github.com/$GITHUB_REPOSITORY/releases/download/v1.6.1-beta.1"
+          release="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v1.7.0-beta.1")"
+          base_url="https://github.com/$GITHUB_REPOSITORY/releases/download/v1.7.0-beta.1"
           jq -e \
             --arg sha "$RELEASE_SHA" \
             --arg installer_sha "sha256:$INSTALLER_SHA" \
@@ -197,8 +198,8 @@ jobs:
             --arg base_url "$base_url" \
             --argjson installer_size "$INSTALLER_SIZE" \
             --argjson checksum_size "$CHECKSUM_SIZE" '
-              .tag_name == "v1.6.1-beta.1" and
-              .name == "River 1.6.1 Beta 1" and
+              .tag_name == "v1.7.0-beta.1" and
+              .name == "River 1.7.0 Beta 1" and
               .target_commitish == $sha and
               .draft == false and
               .prerelease == true and
@@ -213,7 +214,7 @@ jobs:
                 .browser_download_url == ($base_url + "/River-Setup-x64.exe.sha256"))
             ' <<< "$release" >/dev/null
 
-          ref="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v1.6.1-beta.1")"
+          ref="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v1.7.0-beta.1")"
           object_type="$(jq -r '.object.type' <<< "$ref")"
           object_sha="$(jq -r '.object.sha' <<< "$ref")"
           while [[ "$object_type" == 'tag' ]]; do
@@ -259,7 +260,7 @@ jobs:
           fi
 
           {
-            echo "Verified developer beta v1.6.1-beta.1 at tested commit $RELEASE_SHA."
+            echo "Verified developer beta v1.7.0-beta.1 at tested commit $RELEASE_SHA."
             echo "Canonical installer size: $INSTALLER_SIZE bytes."
             echo "Installer SHA-256: $INSTALLER_SHA."
             echo 'The stable v1.6.0 release remains Latest, and all previously published releases are unchanged.'

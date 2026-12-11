@@ -59,9 +59,10 @@ public sealed class ThemeSettingsService : IThemeSettingsService
                         deserialized.ThemeValue = Math.Clamp(deserialized.ThemeValue, 0.0, 1.0);
                         deserialized.PlayerHudAppearance = PlayerHudAppearanceHelper.Sanitize(deserialized.PlayerHudAppearance);
                         deserialized.PlayerHudStyle = PlayerHudStyleHelper.Sanitize(deserialized.PlayerHudStyle);
+                        deserialized.PlayerHudSizePercent = PlayerHudSizeHelper.Sanitize(deserialized.PlayerHudSizePercent);
                         _currentSettings = deserialized;
-                        _logger.LogInformation("Loaded ThemeSettings: ThemeValue={ThemeValue:F2}, ReducedMotion={ReducedMotion}, PlayerHudAppearance={HudAppearance}, PlayerHudStyle={HudStyle}",
-                            _currentSettings.ThemeValue, _currentSettings.ReducedMotion, _currentSettings.PlayerHudAppearance, _currentSettings.PlayerHudStyle);
+                        _logger.LogInformation("Loaded ThemeSettings: ThemeValue={ThemeValue:F2}, ReducedMotion={ReducedMotion}, PlayerHudAppearance={HudAppearance}, PlayerHudStyle={HudStyle}, PlayerHudSizePercent={HudSizePercent}",
+                            _currentSettings.ThemeValue, _currentSettings.ReducedMotion, _currentSettings.PlayerHudAppearance, _currentSettings.PlayerHudStyle, _currentSettings.PlayerHudSizePercent);
                     }
                 }
                 catch (Exception ex)
@@ -102,6 +103,7 @@ public sealed class ThemeSettingsService : IThemeSettingsService
             settings.ThemeValue = Math.Clamp(settings.ThemeValue, 0.0, 1.0);
             settings.PlayerHudAppearance = PlayerHudAppearanceHelper.Sanitize(settings.PlayerHudAppearance);
             settings.PlayerHudStyle = PlayerHudStyleHelper.Sanitize(settings.PlayerHudStyle);
+            settings.PlayerHudSizePercent = PlayerHudSizeHelper.Sanitize(settings.PlayerHudSizePercent);
             _currentSettings = settings;
             _isLoaded = true;
             await SaveInternalAsync(_currentSettings).ConfigureAwait(false);
@@ -227,6 +229,8 @@ public sealed class ThemeSettingsService : IThemeSettingsService
                         {
                             deserialized.ThemeValue = Math.Clamp(deserialized.ThemeValue, 0.0, 1.0);
                             deserialized.PlayerHudAppearance = PlayerHudAppearanceHelper.Sanitize(deserialized.PlayerHudAppearance);
+                            deserialized.PlayerHudStyle = PlayerHudStyleHelper.Sanitize(deserialized.PlayerHudStyle);
+                            deserialized.PlayerHudSizePercent = PlayerHudSizeHelper.Sanitize(deserialized.PlayerHudSizePercent);
                             _currentSettings = deserialized;
                         }
                     }
@@ -280,6 +284,7 @@ public sealed class ThemeSettingsService : IThemeSettingsService
                             deserialized.ThemeValue = Math.Clamp(deserialized.ThemeValue, 0.0, 1.0);
                             deserialized.PlayerHudAppearance = PlayerHudAppearanceHelper.Sanitize(deserialized.PlayerHudAppearance);
                             deserialized.PlayerHudStyle = PlayerHudStyleHelper.Sanitize(deserialized.PlayerHudStyle);
+                            deserialized.PlayerHudSizePercent = PlayerHudSizeHelper.Sanitize(deserialized.PlayerHudSizePercent);
                             _currentSettings = deserialized;
                         }
                     }
@@ -296,6 +301,60 @@ public sealed class ThemeSettingsService : IThemeSettingsService
             if (_currentSettings.PlayerHudStyle != sanitized || !File.Exists(SettingsFilePath))
             {
                 _currentSettings.PlayerHudStyle = sanitized;
+                await SaveInternalAsync(_currentSettings).ConfigureAwait(false);
+                toNotify = _currentSettings;
+            }
+        }
+        finally
+        {
+            _lock.Release();
+        }
+
+        if (toNotify != null)
+        {
+            SettingsChanged?.Invoke(toNotify);
+        }
+    }
+
+    public async Task UpdatePlayerHudSizeAsync(int sizePercent)
+    {
+        var sanitized = PlayerHudSizeHelper.Sanitize(sizePercent);
+        ThemeSettings? toNotify = null;
+
+        await _lock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (!_isLoaded)
+            {
+                var path = SettingsFilePath;
+                if (File.Exists(path))
+                {
+                    try
+                    {
+                        var json = await File.ReadAllTextAsync(path).ConfigureAwait(false);
+                        var deserialized = JsonSerializer.Deserialize<ThemeSettings>(json);
+                        if (deserialized != null)
+                        {
+                            deserialized.ThemeValue = Math.Clamp(deserialized.ThemeValue, 0.0, 1.0);
+                            deserialized.PlayerHudAppearance = PlayerHudAppearanceHelper.Sanitize(deserialized.PlayerHudAppearance);
+                            deserialized.PlayerHudStyle = PlayerHudStyleHelper.Sanitize(deserialized.PlayerHudStyle);
+                            deserialized.PlayerHudSizePercent = PlayerHudSizeHelper.Sanitize(deserialized.PlayerHudSizePercent);
+                            _currentSettings = deserialized;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex, "Failed to deserialize ThemeSettings from {Path} during HUD size update.", path);
+                        _currentSettings = new ThemeSettings();
+                    }
+                }
+
+                _isLoaded = true;
+            }
+
+            if (_currentSettings.PlayerHudSizePercent != sanitized || !File.Exists(SettingsFilePath))
+            {
+                _currentSettings.PlayerHudSizePercent = sanitized;
                 await SaveInternalAsync(_currentSettings).ConfigureAwait(false);
                 toNotify = _currentSettings;
             }

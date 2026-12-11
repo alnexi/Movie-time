@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Minimal HUD Floating Capsule**: Reworked Minimal into one compact, centered capsule with the current time, seek timeline, and duration above streamlined controls. Tinted and Liquid Glass keep identical geometry; the capsule scales live from 50% to 150% in persistent 5% increments, while Classic remains unchanged. Entrance and exit motion follows the existing HUD visibility and inactivity lifecycle.
+
 ### Fixed
 - **Playback Cursor Auto-Hide**: The mouse cursor now follows the existing HUD inactivity lifecycle, hiding with the HUD and reappearing immediately on pointer activity across primary and secondary playback windows.
 

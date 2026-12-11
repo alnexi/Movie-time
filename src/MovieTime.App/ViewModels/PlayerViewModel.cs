@@ -74,6 +74,7 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
     private bool _isFullscreen;
     private PlayerHudAppearance _hudAppearance = PlayerHudAppearance.Tinted;
     private PlayerHudStyle _hudStyle = PlayerHudStyle.Classic;
+    private int _hudSizePercent = PlayerHudSizeHelper.Default;
     private readonly bool _canOverrideHudAppearance;
     private PlayerHudAppearance? _hudAppearanceOverride;
     private bool _hasError;
@@ -419,6 +420,24 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
     public bool IsClassicHudStyle => _hudStyle == PlayerHudStyle.Classic;
     public bool IsMinimalHudStyle => _hudStyle == PlayerHudStyle.Minimal;
 
+    /// <summary>
+    /// Global size percentage for the Minimal HUD. This does not affect Classic geometry.
+    /// </summary>
+    public int HudSizePercent
+    {
+        get => _hudSizePercent;
+        private set
+        {
+            var sanitized = PlayerHudSizeHelper.Sanitize(value);
+            if (SetProperty(ref _hudSizePercent, sanitized))
+            {
+                OnPropertyChanged(nameof(HudScale));
+            }
+        }
+    }
+
+    public double HudScale => _hudSizePercent / 100.0;
+
     public bool HasError
     {
         get => _hasError;
@@ -599,6 +618,8 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
             _themeSettingsService?.CurrentSettings.PlayerHudAppearance ?? PlayerHudAppearanceHelper.Default);
         _hudStyle = PlayerHudStyleHelper.Sanitize(
             _themeSettingsService?.CurrentSettings.PlayerHudStyle ?? PlayerHudStyleHelper.Default);
+        _hudSizePercent = PlayerHudSizeHelper.Sanitize(
+            _themeSettingsService?.CurrentSettings.PlayerHudSizePercent ?? PlayerHudSizeHelper.Default);
         if (_themeSettingsService != null)
         {
             _themeSettingsService.SettingsChanged += OnThemeSettingsChanged;
@@ -749,6 +770,8 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
             _themeSettingsService?.CurrentSettings.PlayerHudAppearance ?? PlayerHudAppearanceHelper.Default);
         var initialHudStyle = PlayerHudStyleHelper.Sanitize(
             _themeSettingsService?.CurrentSettings.PlayerHudStyle ?? PlayerHudStyleHelper.Default);
+        var initialHudSizePercent = PlayerHudSizeHelper.Sanitize(
+            _themeSettingsService?.CurrentSettings.PlayerHudSizePercent ?? PlayerHudSizeHelper.Default);
         RunOnUi(() =>
         {
             HasError = false;
@@ -756,6 +779,7 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
             IsControlsVisible = true;
             HudAppearance = _hudAppearanceOverride ?? initialHudAppearance;
             HudStyle = initialHudStyle;
+            HudSizePercent = initialHudSizePercent;
             NotifySubtitleSettingsChanged();
         });
 
@@ -770,11 +794,13 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
                 }
 
                 var restoredHudAppearance = PlayerHudAppearanceHelper.Sanitize(loadedThemeSettings.PlayerHudAppearance);
+                var restoredHudSizePercent = PlayerHudSizeHelper.Sanitize(loadedThemeSettings.PlayerHudSizePercent);
                 RunOnUi(() =>
                 {
                     if (!_disposed && IsCurrentPlaybackSession(sessionId))
                     {
                         HudAppearance = _hudAppearanceOverride ?? restoredHudAppearance;
+                        HudSizePercent = restoredHudSizePercent;
                     }
                 });
             }
@@ -1727,6 +1753,7 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
     {
         var next = PlayerHudAppearanceHelper.Sanitize(settings.PlayerHudAppearance);
         var nextStyle = PlayerHudStyleHelper.Sanitize(settings.PlayerHudStyle);
+        var nextSizePercent = PlayerHudSizeHelper.Sanitize(settings.PlayerHudSizePercent);
         RunOnUi(() =>
         {
             if (!_disposed)
@@ -1737,6 +1764,7 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
                 }
 
                 HudStyle = nextStyle;
+                HudSizePercent = nextSizePercent;
             }
         });
     }
