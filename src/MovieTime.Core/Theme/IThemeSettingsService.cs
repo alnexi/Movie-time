@@ -49,6 +49,11 @@ public interface IThemeSettingsService
     Task UpdatePlayerHudAppearanceAsync(PlayerHudAppearance appearance);
 
     /// <summary>
+    /// Updates and persists the video player HUD style preference independently of the appearance.
+    /// </summary>
+    Task UpdatePlayerHudStyleAsync(PlayerHudStyle style);
+
+    /// <summary>
     /// Flushes any pending debounced disk writes immediately.
     /// </summary>
     Task FlushPendingSavesAsync();
