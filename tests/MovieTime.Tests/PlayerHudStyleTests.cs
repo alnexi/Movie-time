@@ -186,19 +186,16 @@ public sealed class PlayerHudStyleTests : IDisposable
     }
 
     [Theory]
-    [InlineData("{}")]
-    [InlineData("{\"PlayerHudStyle\":\"UnknownStyle\"}")]
-    [InlineData("{\"PlayerHudStyle\":999}")]
-    [InlineData("{\"PlayerHudStyle\":null}")]
-    [InlineData("{\"PlayerHudStyle\":{}}")]
-    [InlineData("{\"PlayerHudStyle\":[]}")]
+    [InlineData("{\"PlayerHudAppearance\":\"Transparent\"}")]
+    [InlineData("{\"PlayerHudStyle\":\"UnknownStyle\",\"PlayerHudAppearance\":\"Transparent\"}")]
+    [InlineData("{\"PlayerHudStyle\":999,\"PlayerHudAppearance\":\"Transparent\"}")]
+    [InlineData("{\"PlayerHudStyle\":null,\"PlayerHudAppearance\":\"Transparent\"}")]
+    [InlineData("{\"PlayerHudStyle\":{},\"PlayerHudAppearance\":\"Transparent\"}")]
+    [InlineData("{\"PlayerHudStyle\":[],\"PlayerHudAppearance\":\"Transparent\"}")]
     public async Task InvalidOrMissingHudStyle_FallsBackToClassicWithoutLosingAppearance(string jsonPayload)
     {
         _storagePathService.EnsureDirectoriesCreated();
-        var settings = jsonPayload == "{}"
-            ? "{\"PlayerHudAppearance\":\"Transparent\"}"
-            : jsonPayload.TrimEnd('}') + ",\"PlayerHudAppearance\":\"Transparent\"}";
-        await File.WriteAllTextAsync(SettingsFile, settings);
+        await File.WriteAllTextAsync(SettingsFile, jsonPayload);
 
         var service = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
         var loaded = await service.LoadSettingsAsync();
