@@ -165,6 +165,25 @@ public sealed partial class PlayerView : UserControl
             UIElement.PointerPressedEvent,
             new PointerEventHandler(OnMinimalTimelinePointerPressed),
             handledEventsToo: true);
+
+        // The Minimal HUD has its own volume slider, so it needs the same drag protection
+        // that keeps the HUD from hiding while the thumb is held.
+        MinimalVolumeSlider.AddHandler(
+            UIElement.PointerPressedEvent,
+            new PointerEventHandler(OnVolumeSliderPointerPressed),
+            handledEventsToo: true);
+        MinimalVolumeSlider.AddHandler(
+            UIElement.PointerMovedEvent,
+            new PointerEventHandler(OnVolumeSliderPointerMoved),
+            handledEventsToo: true);
+        MinimalVolumeSlider.AddHandler(
+            UIElement.PointerReleasedEvent,
+            new PointerEventHandler(OnVolumeSliderPointerReleased),
+            handledEventsToo: true);
+        MinimalVolumeSlider.AddHandler(
+            UIElement.PointerCaptureLostEvent,
+            new PointerEventHandler(OnVolumeSliderPointerCaptureLost),
+            handledEventsToo: true);
     }
 
     private static void OnViewModelPropertyChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
@@ -1106,7 +1125,10 @@ public sealed partial class PlayerView : UserControl
 
     private void OnVolumeSliderPointerPressed(object sender, PointerRoutedEventArgs e)
     {
-        var point = e.GetCurrentPoint(VolumeSlider);
+        // Both the Classic and Minimal volume sliders share this handler, so use the element
+        // that raised the event rather than a specific slider instance.
+        var sliderElement = sender as UIElement ?? VolumeSlider;
+        var point = e.GetCurrentPoint(sliderElement);
         if (point.Properties.IsLeftButtonPressed ||
             e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Touch)
         {
