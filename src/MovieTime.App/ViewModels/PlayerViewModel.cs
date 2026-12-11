@@ -73,6 +73,7 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
     private bool _isInfoOpen;
     private bool _isFullscreen;
     private PlayerHudAppearance _hudAppearance = PlayerHudAppearance.Tinted;
+    private PlayerHudStyle _hudStyle = PlayerHudStyle.Classic;
     private readonly bool _canOverrideHudAppearance;
     private PlayerHudAppearance? _hudAppearanceOverride;
     private bool _hasError;
@@ -269,13 +270,29 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         get => _isControlsVisible;
         set
         {
-            if (SetProperty(ref _isControlsVisible, value) && value)
+            if (SetProperty(ref _isControlsVisible, value))
             {
-                IsSpeedFeedbackVisible = false;
-                IsVolumeFeedbackVisible = false;
+                OnPropertyChanged(nameof(IsClassicHudVisible));
+                OnPropertyChanged(nameof(IsMinimalHudVisible));
+
+                if (value)
+                {
+                    IsSpeedFeedbackVisible = false;
+                    IsVolumeFeedbackVisible = false;
+                }
             }
         }
     }
+
+    /// <summary>
+    /// True when the Classic HUD should be on screen: HUD visible and the Classic style selected.
+    /// </summary>
+    public bool IsClassicHudVisible => _isControlsVisible && _hudStyle == PlayerHudStyle.Classic;
+
+    /// <summary>
+    /// True when the Minimal HUD should be on screen: HUD visible and the Minimal style selected.
+    /// </summary>
+    public bool IsMinimalHudVisible => _isControlsVisible && _hudStyle == PlayerHudStyle.Minimal;
 
     public bool IsAudioMenuOpen
     {
@@ -378,6 +395,29 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
 
     public bool IsTransparentHud => _hudAppearance == PlayerHudAppearance.Transparent;
     public bool IsTintedHud => _hudAppearance == PlayerHudAppearance.Tinted;
+
+    /// <summary>
+    /// Layout style for this window's HUD. Independent from <see cref="HudAppearance"/>, and shared by every
+    /// playback window through the global theme settings.
+    /// </summary>
+    public PlayerHudStyle HudStyle
+    {
+        get => _hudStyle;
+        private set
+        {
+            var sanitized = PlayerHudStyleHelper.Sanitize(value);
+            if (SetProperty(ref _hudStyle, sanitized))
+            {
+                OnPropertyChanged(nameof(IsClassicHudStyle));
+                OnPropertyChanged(nameof(IsMinimalHudStyle));
+                OnPropertyChanged(nameof(IsClassicHudVisible));
+                OnPropertyChanged(nameof(IsMinimalHudVisible));
+            }
+        }
+    }
+
+    public bool IsClassicHudStyle => _hudStyle == PlayerHudStyle.Classic;
+    public bool IsMinimalHudStyle => _hudStyle == PlayerHudStyle.Minimal;
 
     public bool HasError
     {
@@ -557,6 +597,8 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         _canOverrideHudAppearance = canOverrideHudAppearance;
         _hudAppearance = PlayerHudAppearanceHelper.Sanitize(
             _themeSettingsService?.CurrentSettings.PlayerHudAppearance ?? PlayerHudAppearanceHelper.Default);
+        _hudStyle = PlayerHudStyleHelper.Sanitize(
+            _themeSettingsService?.CurrentSettings.PlayerHudStyle ?? PlayerHudStyleHelper.Default);
         if (_themeSettingsService != null)
         {
             _themeSettingsService.SettingsChanged += OnThemeSettingsChanged;
@@ -705,12 +747,15 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         _subtitleSettings = _subtitleSettingsService?.GetSettings() ?? _playerService.CurrentSubtitleSettings ?? _subtitleSettings;
         var initialHudAppearance = PlayerHudAppearanceHelper.Sanitize(
             _themeSettingsService?.CurrentSettings.PlayerHudAppearance ?? PlayerHudAppearanceHelper.Default);
+        var initialHudStyle = PlayerHudStyleHelper.Sanitize(
+            _themeSettingsService?.CurrentSettings.PlayerHudStyle ?? PlayerHudStyleHelper.Default);
         RunOnUi(() =>
         {
             HasError = false;
             ErrorMessage = null;
             IsControlsVisible = true;
             HudAppearance = _hudAppearanceOverride ?? initialHudAppearance;
+            HudStyle = initialHudStyle;
             NotifySubtitleSettingsChanged();
         });
 
@@ -1681,11 +1726,17 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
     private void OnThemeSettingsChanged(ThemeSettings settings)
     {
         var next = PlayerHudAppearanceHelper.Sanitize(settings.PlayerHudAppearance);
+        var nextStyle = PlayerHudStyleHelper.Sanitize(settings.PlayerHudStyle);
         RunOnUi(() =>
         {
-            if (!_disposed && !_hudAppearanceOverride.HasValue)
+            if (!_disposed)
             {
-                HudAppearance = next;
+                if (!_hudAppearanceOverride.HasValue)
+                {
+                    HudAppearance = next;
+                }
+
+                HudStyle = nextStyle;
             }
         });
     }

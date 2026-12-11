@@ -646,6 +646,247 @@
                                    MaxWidth="760" />
                     </StackPanel>
 
+                    <!-- HUD Style Card -->
+                    <Border Background="{ThemeResource AppCardBackgroundBrush}"
+                            BorderBrush="{ThemeResource AppBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="20"
+                            Padding="24">
+                        <StackPanel Spacing="16">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                    <TextBlock Text="HUD Style"
+                                               FontSize="16"
+                                               FontWeight="SemiBold"
+                                               Foreground="{ThemeResource AppTextPrimaryBrush}" />
+                                    <Border Background="{ThemeResource AppGlassFillBrush}"
+                                            BorderBrush="{ThemeResource AppBorderBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="10"
+                                            Padding="10,3"
+                                            VerticalAlignment="Center">
+                                        <TextBlock x:Name="ActiveHudStyleBadgeText"
+                                                   Text="{x:Bind ViewModel.ActiveHudStyleDisplayName, Mode=OneWay}"
+                                                   FontSize="11"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{ThemeResource AppTextPrimaryBrush}" />
+                                    </Border>
+                                </StackPanel>
+                            </Grid>
+
+                            <TextBlock Text="Choose River's existing Classic HUD or the Minimal HUD, which places a wide timeline above a single control bar."
+                                       FontSize="12.5"
+                                       Foreground="{ThemeResource AppTextSecondaryBrush}"
+                                       TextWrapping="Wrap"
+                                       LineHeight="18" />
+
+                            <StackPanel Spacing="12">
+                                <!-- Option 1: Classic (Default) -->
+                                <Border Background="{ThemeResource AppGlassFillBrush}"
+                                        BorderBrush="{ThemeResource AppBorderBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="16"
+                                        Padding="16,14">
+                                    <RadioButton x:Name="ClassicHudStyleRadioButton"
+                                                 GroupName="PlayerHudStyleGroup"
+                                                 IsChecked="{x:Bind ViewModel.IsClassicHudStyleSelected, Mode=TwoWay}"
+                                                 HorizontalAlignment="Stretch"
+                                                 HorizontalContentAlignment="Stretch"
+                                                 Foreground="{ThemeResource AppTextPrimaryBrush}"
+                                                 AutomationProperties.Name="Classic">
+                                        <Grid ColumnDefinitions="*,Auto" Margin="6,0,0,0">
+                                            <StackPanel Grid.Column="0" Spacing="4" VerticalAlignment="Center" Margin="0,0,20,0">
+                                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                                    <TextBlock Text="Classic"
+                                                               FontSize="14"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="{ThemeResource AppTextPrimaryBrush}" />
+                                                    <Border Background="#22FFFFFF"
+                                                            BorderBrush="#30FFFFFF"
+                                                            BorderThickness="1"
+                                                            CornerRadius="8"
+                                                            Padding="7,2"
+                                                            VerticalAlignment="Center">
+                                                        <TextBlock Text="Default"
+                                                                   FontSize="10"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="{ThemeResource AppTextSecondaryBrush}" />
+                                                    </Border>
+                                                </StackPanel>
+                                                <TextBlock Text="River's current HUD: tips in the corners, centered transport, title and scrubber below. Unchanged."
+                                                           FontSize="12"
+                                                           Foreground="{ThemeResource AppTextSecondaryBrush}"
+                                                           TextWrapping="Wrap"
+                                                           LineHeight="17" />
+                                            </StackPanel>
+
+                                            <!-- Mini Visual Preview: Classic (center transport + bottom bar) -->
+                                            <Border Grid.Column="1"
+                                                    Width="148"
+                                                    Height="74"
+                                                    CornerRadius="10"
+                                                    BorderBrush="#2CFFFFFF"
+                                                    BorderThickness="1"
+                                                    VerticalAlignment="Center">
+                                                <Border.Background>
+                                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                                        <GradientStop Color="#2B4058" Offset="0.0" />
+                                                        <GradientStop Color="#6E8BA4" Offset="0.52" />
+                                                        <GradientStop Color="#18202B" Offset="1.0" />
+                                                    </LinearGradientBrush>
+                                                </Border.Background>
+                                                <Grid>
+                                                    <Border Height="34" CornerRadius="0,0,9,9" VerticalAlignment="Bottom">
+                                                        <Border.Background>
+                                                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                                                <GradientStop Color="#00000000" Offset="0.0" />
+                                                                <GradientStop Color="#8805070C" Offset="1.0" />
+                                                            </LinearGradientBrush>
+                                                        </Border.Background>
+                                                    </Border>
+
+                                                    <StackPanel Orientation="Horizontal"
+                                                                Spacing="7"
+                                                                HorizontalAlignment="Center"
+                                                                VerticalAlignment="Center"
+                                                                Margin="0,0,0,15">
+                                                        <Border Width="11" Height="11" CornerRadius="5.5" Background="#48080A10">
+                                                            <FontIcon Glyph="&#xE892;" FontSize="6" Foreground="#D8FFFFFF" />
+                                                        </Border>
+                                                        <Border Width="16" Height="16" CornerRadius="8" Background="#680B0D16" BorderBrush="#2CFFFFFF" BorderThickness="1">
+                                                            <FontIcon Glyph="&#xE768;" FontSize="7" Foreground="#FFFFFF" />
+                                                        </Border>
+                                                        <Border Width="11" Height="11" CornerRadius="5.5" Background="#48080A10">
+                                                            <FontIcon Glyph="&#xE893;" FontSize="6" Foreground="#D8FFFFFF" />
+                                                        </Border>
+                                                    </StackPanel>
+
+                                                    <StackPanel VerticalAlignment="Bottom" Margin="8,0,8,6" Spacing="4">
+                                                        <Grid Height="3">
+                                                            <Border Background="#45000000" CornerRadius="1.5" />
+                                                            <Border Width="62" HorizontalAlignment="Left" Background="#FFFFFF" CornerRadius="1.5" />
+                                                        </Grid>
+                                                        <Grid>
+                                                            <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                                                <Border Width="20" Height="8" CornerRadius="4" Background="#5C090B12" BorderBrush="#1CFFFFFF" BorderThickness="1" />
+                                                                <Border Width="14" Height="8" CornerRadius="4" Background="#5C090B12" BorderBrush="#1CFFFFFF" BorderThickness="1" />
+                                                            </StackPanel>
+                                                            <StackPanel Orientation="Horizontal" Spacing="4" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                                <Border Width="8" Height="8" CornerRadius="4" Background="#52080A10" />
+                                                                <Border Width="8" Height="8" CornerRadius="4" Background="#52080A10" />
+                                                                <Border Width="8" Height="8" CornerRadius="4" Background="#52080A10" />
+                                                            </StackPanel>
+                                                        </Grid>
+                                                    </StackPanel>
+                                                </Grid>
+                                            </Border>
+                                        </Grid>
+                                    </RadioButton>
+                                </Border>
+
+                                <!-- Option 2: Minimal -->
+                                <Border Background="{ThemeResource AppGlassFillBrush}"
+                                        BorderBrush="{ThemeResource AppBorderBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="16"
+                                        Padding="16,14">
+                                    <RadioButton x:Name="MinimalHudStyleRadioButton"
+                                                 GroupName="PlayerHudStyleGroup"
+                                                 IsChecked="{x:Bind ViewModel.IsMinimalHudStyleSelected, Mode=TwoWay}"
+                                                 HorizontalAlignment="Stretch"
+                                                 HorizontalContentAlignment="Stretch"
+                                                 Foreground="{ThemeResource AppTextPrimaryBrush}"
+                                                 AutomationProperties.Name="Minimal">
+                                        <Grid ColumnDefinitions="*,Auto" Margin="6,0,0,0">
+                                            <StackPanel Grid.Column="0" Spacing="4" VerticalAlignment="Center" Margin="0,0,20,0">
+                                                <TextBlock Text="Minimal"
+                                                           FontSize="14"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{ThemeResource AppTextPrimaryBrush}" />
+                                                <TextBlock Text="A wide timeline above one compact bar: times on the left, transport centered, playback options on the right."
+                                                           FontSize="12"
+                                                           Foreground="{ThemeResource AppTextSecondaryBrush}"
+                                                           TextWrapping="Wrap"
+                                                           LineHeight="17" />
+                                            </StackPanel>
+
+                                            <!-- Mini Visual Preview: Minimal (full-width timeline above a single bar) -->
+                                            <Border Grid.Column="1"
+                                                    Width="148"
+                                                    Height="74"
+                                                    CornerRadius="10"
+                                                    BorderBrush="#2CFFFFFF"
+                                                    BorderThickness="1"
+                                                    VerticalAlignment="Center">
+                                                <Border.Background>
+                                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                                        <GradientStop Color="#2B4058" Offset="0.0" />
+                                                        <GradientStop Color="#6E8BA4" Offset="0.52" />
+                                                        <GradientStop Color="#18202B" Offset="1.0" />
+                                                    </LinearGradientBrush>
+                                                </Border.Background>
+                                                <Grid>
+                                                    <Border Height="30" CornerRadius="0,0,9,9" VerticalAlignment="Bottom">
+                                                        <Border.Background>
+                                                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                                                <GradientStop Color="#00000000" Offset="0.0" />
+                                                                <GradientStop Color="#8805070C" Offset="1.0" />
+                                                            </LinearGradientBrush>
+                                                        </Border.Background>
+                                                    </Border>
+
+                                                    <StackPanel VerticalAlignment="Bottom" Margin="8,0,8,7" Spacing="5">
+                                                        <!-- Full-width timeline -->
+                                                        <Grid Height="2">
+                                                            <Border Background="#40FFFFFF" CornerRadius="1" />
+                                                            <Border Width="84" HorizontalAlignment="Left" Background="#FFFFFF" CornerRadius="1" />
+                                                        </Grid>
+                                                        <!-- Single control bar -->
+                                                        <Border Height="16" CornerRadius="8" Background="#3C090B12" BorderBrush="#2CFFFFFF" BorderThickness="1">
+                                                            <Grid ColumnDefinitions="Auto,*,Auto" Margin="6,0,6,0">
+                                                                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                                                                    <Border Width="9" Height="3" CornerRadius="1.5" Background="#B8FFFFFF" />
+                                                                    <Border Width="6" Height="3" CornerRadius="1.5" Background="#60FFFFFF" />
+                                                                </StackPanel>
+                                                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="3" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                                    <Border Width="7" Height="7" CornerRadius="3.5" Background="#34FFFFFF" />
+                                                                    <Border Width="10" Height="10" CornerRadius="5" Background="#5CFFFFFF" BorderBrush="#50FFFFFF" BorderThickness="1">
+                                                                        <FontIcon Glyph="&#xE768;" FontSize="5" Foreground="#FFFFFF" />
+                                                                    </Border>
+                                                                    <Border Width="7" Height="7" CornerRadius="3.5" Background="#34FFFFFF" />
+                                                                </StackPanel>
+                                                                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                                    <Border Width="5" Height="5" CornerRadius="2.5" Background="#60FFFFFF" />
+                                                                    <Border Width="5" Height="5" CornerRadius="2.5" Background="#60FFFFFF" />
+                                                                    <Border Width="5" Height="5" CornerRadius="2.5" Background="#60FFFFFF" />
+                                                                    <Border Width="5" Height="5" CornerRadius="2.5" Background="#60FFFFFF" />
+                                                                </StackPanel>
+                                                            </Grid>
+                                                        </Border>
+                                                    </StackPanel>
+                                                </Grid>
+                                            </Border>
+                                        </Grid>
+                                    </RadioButton>
+                                </Border>
+                            </StackPanel>
+
+                            <Border Background="{ThemeResource AppSurfaceSubtleBrush}"
+                                    BorderBrush="{ThemeResource AppBorderSubtleBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="12"
+                                    Padding="14,10">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <FontIcon Glyph="&#xE946;" FontSize="13" Foreground="{ThemeResource AppTextSecondaryBrush}" />
+                                    <TextBlock Text="HUD style and HUD appearance are independent: either style works with Tinted or Transparent, and both apply live to every open playback window."
+                                               FontSize="11.5"
+                                               Foreground="{ThemeResource AppTextSecondaryBrush}"
+                                               TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </Border>
+
                     <!-- HUD Appearance Card -->
                     <Border Background="{ThemeResource AppCardBackgroundBrush}"
                             BorderBrush="{ThemeResource AppBorderBrush}"

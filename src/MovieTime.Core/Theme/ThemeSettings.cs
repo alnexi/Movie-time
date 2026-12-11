@@ -46,6 +46,13 @@ public sealed class ThemeSettings
     public PlayerHudAppearance PlayerHudAppearance { get; set; } = PlayerHudAppearance.Tinted;
 
     /// <summary>
+    /// Layout style for the video player HUD (Classic or Minimal). Independent from <see cref="PlayerHudAppearance"/>.
+    /// Settings files written before this property existed load as Classic.
+    /// </summary>
+    [JsonConverter(typeof(ResilientPlayerHudStyleConverter))]
+    public PlayerHudStyle PlayerHudStyle { get; set; } = PlayerHudStyle.Classic;
+
+    /// <summary>
     /// Computes the corresponding categorical theme mode.
     /// </summary>
     public AppThemeMode Mode => ThemeValue switch

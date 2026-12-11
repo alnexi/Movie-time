@@ -32,6 +32,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
 
     private int _selectedTabIndex = 0; // 0 = General / Storage, 1 = Theme Experience, 2 = Software Updates, 3 = Player
     private PlayerHudAppearance _playerHudAppearance = PlayerHudAppearance.Tinted;
+    private PlayerHudStyle _playerHudStyle = PlayerHudStyle.Classic;
     private bool _isLoading;
     private bool _isScanning;
     private bool _isAddDialogOpen;
@@ -119,6 +120,84 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
 
     public ICommand SetTintedHudCommand { get; }
     public ICommand SetTransparentHudCommand { get; }
+
+    /// <summary>
+    /// Layout style for the player HUD, persisted independently from <see cref="PlayerHudAppearance"/>.
+    /// </summary>
+    public PlayerHudStyle PlayerHudStyle
+    {
+        get => _playerHudStyle;
+        private set
+        {
+            var sanitized = PlayerHudStyleHelper.Sanitize(value);
+            if (SetProperty(ref _playerHudStyle, sanitized))
+            {
+                OnPropertyChanged(nameof(IsClassicHudStyleSelected));
+                OnPropertyChanged(nameof(IsMinimalHudStyleSelected));
+                OnPropertyChanged(nameof(ActiveHudStyleDisplayName));
+            }
+        }
+    }
+
+    public bool IsClassicHudStyleSelected
+    {
+        get => _playerHudStyle == PlayerHudStyle.Classic;
+        set
+        {
+            if (value && _playerHudStyle != PlayerHudStyle.Classic)
+            {
+                _ = SetPlayerHudStyleAsync(PlayerHudStyle.Classic);
+            }
+        }
+    }
+
+    public bool IsMinimalHudStyleSelected
+    {
+        get => _playerHudStyle == PlayerHudStyle.Minimal;
+        set
+        {
+            if (value && _playerHudStyle != PlayerHudStyle.Minimal)
+            {
+                _ = SetPlayerHudStyleAsync(PlayerHudStyle.Minimal);
+            }
+        }
+    }
+
+    public string ActiveHudStyleDisplayName => _playerHudStyle == PlayerHudStyle.Minimal
+        ? "Minimal"
+        : "Classic";
+
+    public ICommand SetClassicHudStyleCommand { get; }
+    public ICommand SetMinimalHudStyleCommand { get; }
+
+    public async Task SetPlayerHudStyleAsync(PlayerHudStyle style)
+    {
+        var sanitized = PlayerHudStyleHelper.Sanitize(style);
+        SyncPlayerHudStyleOnUi(sanitized);
+
+        if (_themeSettingsService != null)
+        {
+            await _themeSettingsService.UpdatePlayerHudStyleAsync(sanitized).ConfigureAwait(false);
+        }
+    }
+
+    private void SyncPlayerHudStyleOnUi(PlayerHudStyle style)
+    {
+        void Apply()
+        {
+            if (_disposed) return;
+            PlayerHudStyle = style;
+        }
+
+        if (_dispatcher != null)
+        {
+            _dispatcher.RunOnUi(Apply);
+        }
+        else
+        {
+            Apply();
+        }
+    }
 
     public async Task SetPlayerHudAppearanceAsync(PlayerHudAppearance appearance)
     {
@@ -588,6 +667,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         if (_themeSettingsService != null)
         {
             _playerHudAppearance = PlayerHudAppearanceHelper.Sanitize(_themeSettingsService.CurrentSettings.PlayerHudAppearance);
+            _playerHudStyle = PlayerHudStyleHelper.Sanitize(_themeSettingsService.CurrentSettings.PlayerHudStyle);
             _themeSettingsService.SettingsChanged += OnThemeSettingsChanged;
         }
 
@@ -619,6 +699,8 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         SetNightThemeCommand = new RelayCommand(() => _themeManager?.SetThemeValue(1.0));
         SetTintedHudCommand = new RelayCommand(() => _ = SetPlayerHudAppearanceAsync(PlayerHudAppearance.Tinted));
         SetTransparentHudCommand = new RelayCommand(() => _ = SetPlayerHudAppearanceAsync(PlayerHudAppearance.Transparent));
+        SetClassicHudStyleCommand = new RelayCommand(() => _ = SetPlayerHudStyleAsync(PlayerHudStyle.Classic));
+        SetMinimalHudStyleCommand = new RelayCommand(() => _ = SetPlayerHudStyleAsync(PlayerHudStyle.Minimal));
 
         CheckForUpdatesCommand = new AsyncRelayCommand(CheckForUpdatesAsync);
         DownloadUpdateCommand = new AsyncRelayCommand(DownloadUpdateAsync);
@@ -803,6 +885,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
     private void OnThemeSettingsChanged(ThemeSettings settings)
     {
         SyncPlayerHudAppearanceOnUi(settings.PlayerHudAppearance);
+        SyncPlayerHudStyleOnUi(settings.PlayerHudStyle);
     }
 
     public void Dispose()
@@ -825,6 +908,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         {
             var settings = await _themeSettingsService.LoadSettingsAsync();
             SyncPlayerHudAppearanceOnUi(settings.PlayerHudAppearance);
+            SyncPlayerHudStyleOnUi(settings.PlayerHudStyle);
         }
 
         await LoadLibrariesAsync();

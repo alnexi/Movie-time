@@ -1,0 +1,505 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.Extensions.Logging.Abstractions;
+using MovieTime.App.ViewModels;
+using MovieTime.Core.Database;
+using MovieTime.Core.Database.Repositories;
+using MovieTime.Core.Library;
+using MovieTime.Core.Library.Models;
+using MovieTime.Core.Playback;
+using MovieTime.Core.Services;
+using MovieTime.Core.Theme;
+using Xunit;
+
+namespace MovieTime.Tests;
+
+public sealed class PlayerHudStyleTests : IDisposable
+{
+    private readonly string _tempDir;
+    private readonly string _dbPath;
+    private readonly StoragePathService _storagePathService;
+    private readonly DatabaseService _databaseService;
+    private readonly MovieRepository _movieRepository;
+    private readonly MediaFileRepository _mediaFileRepository;
+    private readonly PlaybackProgressRepository _progressRepository;
+
+    public PlayerHudStyleTests()
+    {
+        _tempDir = Path.Combine(Path.GetTempPath(), "HudStyleTests_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(_tempDir);
+        _dbPath = Path.Combine(_tempDir, "test_hud_style.db");
+        _storagePathService = new StoragePathService(_tempDir);
+
+        _databaseService = new DatabaseService(_storagePathService, NullLogger<DatabaseService>.Instance, _dbPath);
+        _databaseService.InitializeAsync().GetAwaiter().GetResult();
+
+        _movieRepository = new MovieRepository(_databaseService);
+        _mediaFileRepository = new MediaFileRepository(_databaseService);
+        _progressRepository = new PlaybackProgressRepository(_databaseService);
+    }
+
+    public void Dispose()
+    {
+        _databaseService.Dispose();
+        try
+        {
+            if (Directory.Exists(_tempDir))
+            {
+                Directory.Delete(_tempDir, true);
+            }
+        }
+        catch
+        {
+            // Best-effort cleanup for temp test folder
+        }
+    }
+
+    private PlayerViewModel CreatePlayerViewModel(
+        IVlcPlayerService playerService,
+        IThemeSettingsService? themeSettingsService = null,
+        IHudInactivityTimer? hudTimer = null,
+        QueuedTestDispatcherService? dispatcher = null,
+        bool canOverrideHudAppearance = false)
+    {
+        return new PlayerViewModel(
+            playerService,
+            _movieRepository,
+            _mediaFileRepository,
+            _progressRepository,
+            NullLogger<PlayerViewModel>.Instance,
+            dispatcher: dispatcher,
+            hudInactivityTimer: hudTimer,
+            themeSettingsService: themeSettingsService,
+            canOverrideHudAppearance: canOverrideHudAppearance);
+    }
+
+    private SettingsViewModel CreateSettingsViewModel(
+        IThemeSettingsService themeSettingsService,
+        QueuedTestDispatcherService? dispatcher = null)
+    {
+        var themeManager = new ThemeManagerService(
+            themeSettingsService,
+            paletteApplier: null,
+            logger: NullLogger<ThemeManagerService>.Instance);
+
+        return new SettingsViewModel(
+            new StubHudLibraryManagerService(),
+            themeManager: themeManager,
+            autoSyncService: null,
+            updateService: null,
+            updateLifecycle: null,
+            dispatcher: dispatcher,
+            logger: NullLogger<SettingsViewModel>.Instance,
+            themeSettingsService: themeSettingsService);
+    }
+
+    private string CreateDummyVideoFile(string fileName)
+    {
+        var path = Path.Combine(_tempDir, fileName);
+        File.WriteAllText(path, "dummy-video");
+        return path;
+    }
+
+    private string SettingsFile => Path.Combine(_storagePathService.ConfigDirectory, "theme_settings.json");
+
+    [Fact]
+    public async Task DefaultHudStyle_IsClassicForExistingAndNewUsers()
+    {
+        // A settings object created before the feature existed, and a brand-new one, are both Classic.
+        Assert.Equal(PlayerHudStyle.Classic, new ThemeSettings().PlayerHudStyle);
+
+        var service = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
+        var loaded = await service.LoadSettingsAsync();
+        Assert.Equal(PlayerHudStyle.Classic, loaded.PlayerHudStyle);
+
+        using var settingsVm = CreateSettingsViewModel(service);
+        Assert.Equal(PlayerHudStyle.Classic, settingsVm.PlayerHudStyle);
+        Assert.True(settingsVm.IsClassicHudStyleSelected);
+        Assert.False(settingsVm.IsMinimalHudStyleSelected);
+        Assert.Equal("Classic", settingsVm.ActiveHudStyleDisplayName);
+
+        var fakePlayer = new FakeVlcPlayerService();
+        using var playerVm = CreatePlayerViewModel(fakePlayer, service);
+        Assert.Equal(PlayerHudStyle.Classic, playerVm.HudStyle);
+        Assert.True(playerVm.IsClassicHudStyle);
+        Assert.False(playerVm.IsMinimalHudStyle);
+
+        // HUD style reuses the existing theme settings file rather than adding another one.
+        var configFiles = Directory.GetFiles(_storagePathService.ConfigDirectory, "*.json");
+        Assert.Single(configFiles);
+        Assert.Equal("theme_settings.json", Path.GetFileName(configFiles[0]));
+    }
+
+    [Fact]
+    public async Task HudStyle_PersistsClassicAndMinimalAcrossRestarts()
+    {
+        var firstService = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
+        await firstService.LoadSettingsAsync();
+
+        using (var settingsVm = CreateSettingsViewModel(firstService))
+        {
+            await settingsVm.SetPlayerHudStyleAsync(PlayerHudStyle.Minimal);
+            Assert.Equal(PlayerHudStyle.Minimal, settingsVm.PlayerHudStyle);
+            Assert.True(settingsVm.IsMinimalHudStyleSelected);
+            Assert.False(settingsVm.IsClassicHudStyleSelected);
+            Assert.Equal("Minimal", settingsVm.ActiveHudStyleDisplayName);
+
+            // WinUI unchecks the previously selected radio; that must not change the selection.
+            settingsVm.IsMinimalHudStyleSelected = false;
+            Assert.Equal(PlayerHudStyle.Minimal, settingsVm.PlayerHudStyle);
+        }
+
+        var restartedService = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
+        var restored = await restartedService.LoadSettingsAsync();
+        Assert.Equal(PlayerHudStyle.Minimal, restored.PlayerHudStyle);
+
+        using var restoredVm = CreateSettingsViewModel(restartedService);
+        Assert.Equal(PlayerHudStyle.Minimal, restoredVm.PlayerHudStyle);
+        Assert.True(restoredVm.IsMinimalHudStyleSelected);
+
+        await restoredVm.SetPlayerHudStyleAsync(PlayerHudStyle.Classic);
+
+        var thirdService = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
+        var restoredAgain = await thirdService.LoadSettingsAsync();
+        Assert.Equal(PlayerHudStyle.Classic, restoredAgain.PlayerHudStyle);
+    }
+
+    [Fact]
+    public async Task LegacySettingsFileWithoutHudStyle_LoadsAsClassicWithoutLosingValues()
+    {
+        _storagePathService.EnsureDirectoriesCreated();
+        await File.WriteAllTextAsync(
+            SettingsFile,
+            "{\"ThemeValue\":0.35,\"ReducedMotion\":true,\"AmbientAnimationEnabled\":false,\"PlayerHudAppearance\":\"Transparent\"}");
+
+        var service = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
+        var loaded = await service.LoadSettingsAsync();
+
+        Assert.Equal(PlayerHudStyle.Classic, loaded.PlayerHudStyle);
+        Assert.Equal(PlayerHudAppearance.Transparent, loaded.PlayerHudAppearance);
+        Assert.Equal(0.35, loaded.ThemeValue, precision: 2);
+        Assert.True(loaded.ReducedMotion);
+        Assert.False(loaded.AmbientAnimationEnabled);
+    }
+
+    [Theory]
+    [InlineData("{\"PlayerHudAppearance\":\"Transparent\"}")]
+    [InlineData("{\"PlayerHudStyle\":\"UnknownStyle\",\"PlayerHudAppearance\":\"Transparent\"}")]
+    [InlineData("{\"PlayerHudStyle\":999,\"PlayerHudAppearance\":\"Transparent\"}")]
+    [InlineData("{\"PlayerHudStyle\":null,\"PlayerHudAppearance\":\"Transparent\"}")]
+    [InlineData("{\"PlayerHudStyle\":{},\"PlayerHudAppearance\":\"Transparent\"}")]
+    [InlineData("{\"PlayerHudStyle\":[],\"PlayerHudAppearance\":\"Transparent\"}")]
+    public async Task InvalidOrMissingHudStyle_FallsBackToClassicWithoutLosingAppearance(string jsonPayload)
+    {
+        _storagePathService.EnsureDirectoriesCreated();
+        await File.WriteAllTextAsync(SettingsFile, jsonPayload);
+
+        var service = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
+        var loaded = await service.LoadSettingsAsync();
+
+        Assert.Equal(PlayerHudStyle.Classic, loaded.PlayerHudStyle);
+        Assert.Equal(PlayerHudAppearance.Transparent, loaded.PlayerHudAppearance);
+    }
+
+    [Fact]
+    public async Task CorruptedJsonAndInvalidStyleCast_FallBackSafelyToClassic()
+    {
+        _storagePathService.EnsureDirectoriesCreated();
+        await File.WriteAllTextAsync(SettingsFile, "{ not valid json !!");
+
+        var service = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
+        var loaded = await service.LoadSettingsAsync();
+        Assert.Equal(PlayerHudStyle.Classic, loaded.PlayerHudStyle);
+
+        await service.UpdatePlayerHudStyleAsync((PlayerHudStyle)42);
+        Assert.Equal(PlayerHudStyle.Classic, service.CurrentSettings.PlayerHudStyle);
+    }
+
+    [Theory]
+    [InlineData(PlayerHudStyle.Classic, PlayerHudAppearance.Tinted)]
+    [InlineData(PlayerHudStyle.Classic, PlayerHudAppearance.Transparent)]
+    [InlineData(PlayerHudStyle.Minimal, PlayerHudAppearance.Tinted)]
+    [InlineData(PlayerHudStyle.Minimal, PlayerHudAppearance.Transparent)]
+    public async Task HudStyleAndHudAppearance_AreIndependentInAllFourCombinations(
+        PlayerHudStyle style,
+        PlayerHudAppearance appearance)
+    {
+        var service = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
+        await service.LoadSettingsAsync();
+
+        using var settingsVm = CreateSettingsViewModel(service);
+        await settingsVm.SetPlayerHudStyleAsync(style);
+        await settingsVm.SetPlayerHudAppearanceAsync(appearance);
+
+        Assert.Equal(style, settingsVm.PlayerHudStyle);
+        Assert.Equal(appearance, settingsVm.PlayerHudAppearance);
+        Assert.Equal(style == PlayerHudStyle.Minimal, settingsVm.IsMinimalHudStyleSelected);
+        Assert.Equal(appearance == PlayerHudAppearance.Transparent, settingsVm.IsTransparentHudSelected);
+
+        // Both selections survive a restart independently.
+        var restartedService = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
+        var restored = await restartedService.LoadSettingsAsync();
+        Assert.Equal(style, restored.PlayerHudStyle);
+        Assert.Equal(appearance, restored.PlayerHudAppearance);
+
+        var fakePlayer = new FakeVlcPlayerService();
+        using var playerVm = CreatePlayerViewModel(fakePlayer, restartedService);
+        await playerVm.InitializeAsync(CreateDummyVideoFile($"combo_{style}_{appearance}.mkv"));
+
+        Assert.Equal(style, playerVm.HudStyle);
+        Assert.Equal(appearance, playerVm.HudAppearance);
+        Assert.Equal(style == PlayerHudStyle.Minimal, playerVm.IsMinimalHudStyle);
+        Assert.Equal(appearance == PlayerHudAppearance.Transparent, playerVm.IsTransparentHud);
+    }
+
+    [Fact]
+    public async Task ChangingEitherSelection_DoesNotDisturbTheOther()
+    {
+        var service = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
+        await service.LoadSettingsAsync();
+
+        using var settingsVm = CreateSettingsViewModel(service);
+
+        await settingsVm.SetPlayerHudAppearanceAsync(PlayerHudAppearance.Transparent);
+        await settingsVm.SetPlayerHudStyleAsync(PlayerHudStyle.Minimal);
+        Assert.Equal(PlayerHudAppearance.Transparent, settingsVm.PlayerHudAppearance);
+
+        await settingsVm.SetPlayerHudAppearanceAsync(PlayerHudAppearance.Tinted);
+        Assert.Equal(PlayerHudStyle.Minimal, settingsVm.PlayerHudStyle);
+
+        await settingsVm.SetPlayerHudStyleAsync(PlayerHudStyle.Classic);
+        Assert.Equal(PlayerHudAppearance.Tinted, settingsVm.PlayerHudAppearance);
+    }
+
+    [Fact]
+    public async Task ChangingHudStyleWhilePlaybackIsActive_UpdatesLiveHudImmediately()
+    {
+        var settingsService = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
+        await settingsService.LoadSettingsAsync();
+
+        var dispatcher = new QueuedTestDispatcherService();
+        var fakePlayer = new FakeVlcPlayerService();
+        using var playerVm = CreatePlayerViewModel(fakePlayer, settingsService, dispatcher: dispatcher);
+        using var settingsVm = CreateSettingsViewModel(settingsService, dispatcher: dispatcher);
+
+        await playerVm.InitializeAsync(CreateDummyVideoFile("live_style_switch.mkv"));
+        dispatcher.Flush();
+
+        Assert.True(fakePlayer.IsPlaying);
+        Assert.Equal(PlayerHudStyle.Classic, playerVm.HudStyle);
+        Assert.True(playerVm.IsClassicHudVisible);
+        Assert.False(playerVm.IsMinimalHudVisible);
+
+        await settingsVm.SetPlayerHudStyleAsync(PlayerHudStyle.Minimal);
+        dispatcher.Flush();
+
+        Assert.Equal(PlayerHudStyle.Minimal, playerVm.HudStyle);
+        Assert.True(playerVm.IsMinimalHudVisible);
+        Assert.False(playerVm.IsClassicHudVisible);
+
+        // Appearance stays as it was when only the style changed.
+        Assert.Equal(PlayerHudAppearance.Tinted, playerVm.HudAppearance);
+
+        await settingsVm.SetPlayerHudStyleAsync(PlayerHudStyle.Classic);
+        dispatcher.Flush();
+
+        Assert.Equal(PlayerHudStyle.Classic, playerVm.HudStyle);
+        Assert.True(playerVm.IsClassicHudVisible);
+    }
+
+    [Fact]
+    public async Task SecondaryWindow_FollowsGlobalHudStyleAndKeepsItsOwnAppearanceOverride()
+    {
+        var settingsService = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
+        await settingsService.LoadSettingsAsync();
+
+        var dispatcher = new QueuedTestDispatcherService();
+        using var mainPlayerVm = CreatePlayerViewModel(
+            new FakeVlcPlayerService(), settingsService, dispatcher: dispatcher);
+        using var secondaryPlayerVm = CreatePlayerViewModel(
+            new FakeVlcPlayerService(), settingsService, dispatcher: dispatcher, canOverrideHudAppearance: true);
+
+        secondaryPlayerVm.SetHudAppearanceOverride(PlayerHudAppearance.Tinted);
+
+        await settingsService.UpdatePlayerHudStyleAsync(PlayerHudStyle.Minimal);
+        await settingsService.UpdatePlayerHudAppearanceAsync(PlayerHudAppearance.Transparent);
+        dispatcher.Flush();
+
+        // Style is global: both windows follow it.
+        Assert.Equal(PlayerHudStyle.Minimal, mainPlayerVm.HudStyle);
+        Assert.Equal(PlayerHudStyle.Minimal, secondaryPlayerVm.HudStyle);
+
+        // Appearance keeps its existing per-window override rules.
+        Assert.Equal(PlayerHudAppearance.Transparent, mainPlayerVm.HudAppearance);
+        Assert.Equal(PlayerHudAppearance.Tinted, secondaryPlayerVm.HudAppearance);
+        Assert.True(secondaryPlayerVm.IsHudAppearanceOverridden);
+
+        secondaryPlayerVm.SetHudAppearanceOverride(null);
+        Assert.Equal(PlayerHudAppearance.Transparent, secondaryPlayerVm.HudAppearance);
+        Assert.Equal(PlayerHudStyle.Minimal, secondaryPlayerVm.HudStyle);
+    }
+
+    [Fact]
+    public async Task HudStyleAndControlsVisibility_DriveWhichHudIsShown()
+    {
+        var settingsService = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
+        await settingsService.LoadSettingsAsync();
+
+        var fakeTimer = new FakeHudInactivityTimer();
+        using var vm = CreatePlayerViewModel(
+            new FakeVlcPlayerService(), settingsService, hudTimer: fakeTimer);
+
+        await vm.InitializeAsync(CreateDummyVideoFile("hud_visibility.mkv"));
+
+        Assert.True(vm.IsControlsVisible);
+        Assert.True(vm.IsClassicHudVisible);
+        Assert.False(vm.IsMinimalHudVisible);
+
+        // Auto-hide removes the HUD entirely, whichever style is selected.
+        fakeTimer.SimulateElapsed();
+        Assert.False(vm.IsClassicHudVisible);
+        Assert.False(vm.IsMinimalHudVisible);
+
+        vm.TriggerInteraction();
+        Assert.True(vm.IsClassicHudVisible);
+
+        await settingsService.UpdatePlayerHudStyleAsync(PlayerHudStyle.Minimal);
+        fakeTimer.SimulateElapsed();
+
+        Assert.False(vm.IsControlsVisible);
+        Assert.False(vm.IsMinimalHudVisible);
+
+        vm.TriggerInteraction();
+        Assert.True(vm.IsMinimalHudVisible);
+        Assert.False(vm.IsClassicHudVisible);
+    }
+
+    [Fact]
+    public async Task ChangingHudStyleDuringPlayback_DoesNotModifyPlaybackStateOrTimer()
+    {
+        var settingsService = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
+        await settingsService.LoadSettingsAsync();
+
+        var fakePlayer = new FakeVlcPlayerService();
+        var fakeTimer = new FakeHudInactivityTimer();
+        using var playerVm = CreatePlayerViewModel(fakePlayer, settingsService, hudTimer: fakeTimer);
+
+        await playerVm.InitializeAsync(CreateDummyVideoFile("style_preserve_state.mkv"));
+        fakePlayer.SimulateDurationChanged(600_000);
+        fakePlayer.SimulatePositionChanged(125_000, 125_000f / 600_000f);
+        playerVm.SetVolume(145);
+        playerVm.SetPlaybackRate(1.5f);
+        playerVm.OnToggleFullscreen();
+        playerVm.TriggerInteraction();
+        fakeTimer.SimulateElapsed();
+        Assert.False(playerVm.IsControlsVisible);
+
+        int resetsBefore = fakeTimer.StartOrResetCount;
+        bool wasPlayingBefore = playerVm.IsPlaying;
+        long posBefore = playerVm.PositionMs;
+        double ratioBefore = playerVm.ProgressRatio;
+        int volumeBefore = playerVm.Volume;
+        bool mutedBefore = playerVm.IsMuted;
+        float rateBefore = playerVm.PlaybackRate;
+        bool fullscreenBefore = playerVm.IsFullscreen;
+
+        await settingsService.UpdatePlayerHudStyleAsync(PlayerHudStyle.Minimal);
+        await settingsService.UpdatePlayerHudStyleAsync(PlayerHudStyle.Classic);
+
+        Assert.Equal(wasPlayingBefore, playerVm.IsPlaying);
+        Assert.Equal(posBefore, playerVm.PositionMs);
+        Assert.Equal(ratioBefore, playerVm.ProgressRatio, precision: 5);
+        Assert.Equal(volumeBefore, playerVm.Volume);
+        Assert.Equal(mutedBefore, playerVm.IsMuted);
+        Assert.Equal(rateBefore, playerVm.PlaybackRate);
+        Assert.Equal(fullscreenBefore, playerVm.IsFullscreen);
+        Assert.False(playerVm.IsControlsVisible);
+        Assert.Equal(resetsBefore, fakeTimer.StartOrResetCount);
+        Assert.False(fakePlayer.StopCalled);
+    }
+
+    [Fact]
+    public async Task NewlyOpenedVideo_AppliesPersistedHudStyle()
+    {
+        var settingsService = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
+        await settingsService.LoadSettingsAsync();
+        await settingsService.UpdatePlayerHudStyleAsync(PlayerHudStyle.Minimal);
+
+        // Fresh service instance represents an app restart with no explicit LoadSettingsAsync.
+        var restartedService = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
+        var fakePlayer = new FakeVlcPlayerService();
+        using var playerVm = CreatePlayerViewModel(fakePlayer, restartedService);
+
+        await playerVm.InitializeAsync(CreateDummyVideoFile("new_video_minimal.mkv"));
+
+        Assert.Equal(PlayerHudStyle.Minimal, playerVm.HudStyle);
+        Assert.True(playerVm.IsMinimalHudStyle);
+        Assert.True(playerVm.IsMinimalHudVisible);
+    }
+
+    [Fact]
+    public async Task UpdatingHudStyleBeforeLoad_PreservesExistingThemeSettingsOnDisk()
+    {
+        _storagePathService.EnsureDirectoriesCreated();
+        await File.WriteAllTextAsync(
+            SettingsFile,
+            "{\"ThemeValue\":0.2,\"ReducedMotion\":true,\"AmbientAnimationEnabled\":false,\"PlayerHudAppearance\":\"Transparent\"}");
+
+        var service = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
+        await service.UpdatePlayerHudStyleAsync(PlayerHudStyle.Minimal);
+
+        var reloaded = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
+        var restored = await reloaded.LoadSettingsAsync();
+
+        Assert.Equal(PlayerHudStyle.Minimal, restored.PlayerHudStyle);
+        Assert.Equal(PlayerHudAppearance.Transparent, restored.PlayerHudAppearance);
+        Assert.Equal(0.2, restored.ThemeValue, precision: 2);
+        Assert.True(restored.ReducedMotion);
+        Assert.False(restored.AmbientAnimationEnabled);
+    }
+
+    [Fact]
+    public async Task Commands_SelectHudStyleThroughSettingsViewModel()
+    {
+        var settingsService = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
+        await settingsService.LoadSettingsAsync();
+
+        using var settingsVm = CreateSettingsViewModel(settingsService);
+
+        settingsVm.SetMinimalHudStyleCommand.Execute(null);
+        Assert.Equal(PlayerHudStyle.Minimal, settingsVm.PlayerHudStyle);
+
+        settingsVm.SetClassicHudStyleCommand.Execute(null);
+        Assert.Equal(PlayerHudStyle.Classic, settingsVm.PlayerHudStyle);
+    }
+
+    private sealed class StubHudLibraryManagerService : IMLibraryManagerService
+    {
+        public Task<IReadOnlyList<RegisteredMLibrary>> GetRegisteredLibrariesAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<RegisteredMLibrary>>(Array.Empty<RegisteredMLibrary>());
+
+        public IReadOnlyList<DriveStorageInfo> GetAvailableDrives()
+            => Array.Empty<DriveStorageInfo>();
+
+        public Task<MLibraryRegistrationPreview> PreviewDriveRegistrationAsync(string driveName, CancellationToken cancellationToken = default)
+            => Task.FromResult(new MLibraryRegistrationPreview { DriveLetter = driveName });
+
+        public Task<RegisteredMLibrary> RegisterDriveLibraryAsync(string driveName, bool createFolder = false, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
+        public Task<RegisteredMLibrary> RegisterCustomLibraryPathAsync(string customPath, bool createFolder = false, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
+        public Task<bool> RemoveLibraryAsync(int id, CancellationToken cancellationToken = default)
+            => Task.FromResult(false);
+
+        public Task<bool> SetLibraryEnabledAsync(int id, bool isEnabled, CancellationToken cancellationToken = default)
+            => Task.FromResult(false);
+
+        public Task<LibraryImportResult> ScanLibrariesAsync(IReadOnlyList<int>? libraryIds = null, IProgress<LibraryImportProgress>? progress = null, CancellationToken cancellationToken = default)
+            => Task.FromResult(new LibraryImportResult());
+    }
+}

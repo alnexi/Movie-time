@@ -28,6 +28,7 @@ public sealed partial class PlayerView : UserControl
     private VlcPlayerService? _playerServiceOverride;
     private bool _isSecondaryWindow;
     private bool _isUserDraggingSlider;
+    private bool _isUserDraggingMinimalSlider;
     private bool _isUserDraggingVolumeSlider;
     private Windows.Foundation.Point? _lastMousePointerPosition;
     private readonly System.Collections.Generic.Dictionary<uint, Windows.Foundation.Point> _touchPoints = new();
@@ -140,6 +141,48 @@ public sealed partial class PlayerView : UserControl
         TimelineContainer.AddHandler(
             UIElement.PointerPressedEvent,
             new PointerEventHandler(OnTimelinePointerPressed),
+            handledEventsToo: true);
+
+        // The Minimal HUD renders its own timeline, so it needs the same scrub handling
+        // that the Classic timeline receives above.
+        MinimalTimelineSlider.AddHandler(
+            UIElement.PointerPressedEvent,
+            new PointerEventHandler(OnMinimalTimelinePointerPressed),
+            handledEventsToo: true);
+        MinimalTimelineSlider.AddHandler(
+            UIElement.PointerMovedEvent,
+            new PointerEventHandler(OnMinimalTimelinePointerMoved),
+            handledEventsToo: true);
+        MinimalTimelineSlider.AddHandler(
+            UIElement.PointerReleasedEvent,
+            new PointerEventHandler(OnMinimalTimelinePointerReleased),
+            handledEventsToo: true);
+        MinimalTimelineSlider.AddHandler(
+            UIElement.PointerCaptureLostEvent,
+            new PointerEventHandler(OnMinimalTimelinePointerCaptureLost),
+            handledEventsToo: true);
+        MinimalTimelineContainer.AddHandler(
+            UIElement.PointerPressedEvent,
+            new PointerEventHandler(OnMinimalTimelinePointerPressed),
+            handledEventsToo: true);
+
+        // The Minimal HUD has its own volume slider, so it needs the same drag protection
+        // that keeps the HUD from hiding while the thumb is held.
+        MinimalVolumeSlider.AddHandler(
+            UIElement.PointerPressedEvent,
+            new PointerEventHandler(OnVolumeSliderPointerPressed),
+            handledEventsToo: true);
+        MinimalVolumeSlider.AddHandler(
+            UIElement.PointerMovedEvent,
+            new PointerEventHandler(OnVolumeSliderPointerMoved),
+            handledEventsToo: true);
+        MinimalVolumeSlider.AddHandler(
+            UIElement.PointerReleasedEvent,
+            new PointerEventHandler(OnVolumeSliderPointerReleased),
+            handledEventsToo: true);
+        MinimalVolumeSlider.AddHandler(
+            UIElement.PointerCaptureLostEvent,
+            new PointerEventHandler(OnVolumeSliderPointerCaptureLost),
             handledEventsToo: true);
     }
 
@@ -325,6 +368,28 @@ public sealed partial class PlayerView : UserControl
             BottomScrimStop1.Color = Color.FromArgb(0x2A, 0x03, 0x03, 0x08);
             BottomScrimStop2.Color = Color.FromArgb(0x8E, 0x02, 0x02, 0x06);
             BottomScrimStop3.Color = Color.FromArgb(0xEB, 0x02, 0x02, 0x05);
+        }
+
+        // The Minimal HUD shares the appearance modes but uses a single surface, so both modes are
+        // applied to that surface instead of to per-pill brushes.
+        if (MinimalControlBarBorder != null)
+        {
+            MinimalControlBarBorder.Background = isTransparent
+                ? this.Resources["LiquidGlassSurfaceBrush"] as Brush
+                : this.Resources["HudTintedPillBrush"] as Brush;
+            MinimalControlBarBorder.BorderBrush = isTransparent
+                ? this.Resources["LiquidGlassBorderBrush"] as Brush
+                : this.Resources["HudTintedPillBorderBrush"] as Brush;
+        }
+
+        if (MinimalPlayPauseSurfaceBorder != null)
+        {
+            MinimalPlayPauseSurfaceBorder.Background = isTransparent
+                ? this.Resources["LiquidGlassSurfaceBrush"] as Brush
+                : this.Resources["HudTintedPlayBrush"] as Brush;
+            MinimalPlayPauseSurfaceBorder.BorderBrush = isTransparent
+                ? this.Resources["LiquidGlassBorderBrush"] as Brush
+                : this.Resources["HudTintedPlayBorderBrush"] as Brush;
         }
     }
 
@@ -1060,7 +1125,10 @@ public sealed partial class PlayerView : UserControl
 
     private void OnVolumeSliderPointerPressed(object sender, PointerRoutedEventArgs e)
     {
-        var point = e.GetCurrentPoint(VolumeSlider);
+        // Both the Classic and Minimal volume sliders share this handler, so use the element
+        // that raised the event rather than a specific slider instance.
+        var sliderElement = sender as UIElement ?? VolumeSlider;
+        var point = e.GetCurrentPoint(sliderElement);
         if (point.Properties.IsLeftButtonPressed ||
             e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Touch)
         {
@@ -1165,6 +1233,95 @@ public sealed partial class PlayerView : UserControl
             _isUserDraggingSlider = false;
             ViewModel?.EndSeek(TimelineSlider.Value);
             ResetInactivityTimer();
+        }
+    }
+
+    private void OnMinimalTimelinePointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        var point = e.GetCurrentPoint(MinimalTimelineSlider);
+        if (point.Properties.IsLeftButtonPressed && MinimalTimelineSlider.ActualWidth > 0)
+        {
+            _isUserDraggingMinimalSlider = true;
+            MinimalTimelineSlider.CapturePointer(e.Pointer);
+
+            double ratio = Math.Clamp(point.Position.X / MinimalTimelineSlider.ActualWidth, 0.0, 1.0);
+            MinimalTimelineSlider.Value = ratio;
+
+            ViewModel?.BeginSeek();
+            ViewModel?.SeekPreview(ratio);
+            ResetInactivityTimer();
+            e.Handled = true;
+        }
+    }
+
+    private void OnMinimalTimelinePointerMoved(object sender, PointerRoutedEventArgs e)
+    {
+        if (_isUserDraggingMinimalSlider && MinimalTimelineSlider.ActualWidth > 0)
+        {
+            var point = e.GetCurrentPoint(MinimalTimelineSlider);
+            double ratio = Math.Clamp(point.Position.X / MinimalTimelineSlider.ActualWidth, 0.0, 1.0);
+            MinimalTimelineSlider.Value = ratio;
+
+            ViewModel?.SeekPreview(ratio);
+            ResetInactivityTimer();
+            e.Handled = true;
+        }
+    }
+
+    private void OnMinimalTimelinePointerReleased(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_isUserDraggingMinimalSlider)
+        {
+            return;
+        }
+
+        _isUserDraggingMinimalSlider = false;
+        try
+        {
+            MinimalTimelineSlider.ReleasePointerCapture(e.Pointer);
+        }
+        catch
+        {
+            // Best effort release
+        }
+
+        if (MinimalTimelineSlider.ActualWidth > 0)
+        {
+            var point = e.GetCurrentPoint(MinimalTimelineSlider);
+            double ratio = Math.Clamp(point.Position.X / MinimalTimelineSlider.ActualWidth, 0.0, 1.0);
+            MinimalTimelineSlider.Value = ratio;
+            ViewModel?.EndSeek(ratio);
+        }
+        else
+        {
+            ViewModel?.EndSeek(MinimalTimelineSlider.Value);
+        }
+
+        ResetInactivityTimer();
+        e.Handled = true;
+    }
+
+    private void OnMinimalTimelinePointerCaptureLost(object sender, PointerRoutedEventArgs e)
+    {
+        if (_isUserDraggingMinimalSlider)
+        {
+            _isUserDraggingMinimalSlider = false;
+            ViewModel?.EndSeek(MinimalTimelineSlider.Value);
+            ResetInactivityTimer();
+        }
+    }
+
+    private void MinimalTimelineSlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
+    {
+        // Mirrors the Classic timeline: only user-driven changes seek, so background
+        // position updates from the player never feed back into the engine.
+        if (!_isUserDraggingMinimalSlider && ViewModel != null && !ViewModel.IsUpdatingFromPlayer)
+        {
+            if (Math.Abs(e.NewValue - ViewModel.ProgressRatio) > 0.001)
+            {
+                ViewModel.SeekToRatio(e.NewValue);
+                ResetInactivityTimer();
+            }
         }
     }
 
