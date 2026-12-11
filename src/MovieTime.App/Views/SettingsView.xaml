@@ -638,7 +638,7 @@
                                    FontSize="30"
                                    FontWeight="Bold"
                                    Foreground="{ThemeResource AppTextPrimaryBrush}" />
-                        <TextBlock Text="Customize how River's playback overlay renders on screen. Appearance changes apply live during playback without affecting video or audio."
+                        <TextBlock Text="Customize River's playback layout, appearance and Minimal HUD size. Changes apply live during playback without affecting video or audio."
                                    FontSize="13"
                                    Foreground="{ThemeResource AppTextSecondaryBrush}"
                                    TextWrapping="Wrap"
@@ -674,7 +674,7 @@
                                 </StackPanel>
                             </Grid>
 
-                            <TextBlock Text="Choose River's existing Classic HUD or the Minimal HUD, which places a wide timeline above a single control bar."
+                            <TextBlock Text="Choose River's existing Classic HUD or the Minimal HUD, a compact floating capsule with timeline and time above streamlined controls."
                                        FontSize="12.5"
                                        Foreground="{ThemeResource AppTextSecondaryBrush}"
                                        TextWrapping="Wrap"
@@ -803,14 +803,14 @@
                                                            FontSize="14"
                                                            FontWeight="SemiBold"
                                                            Foreground="{ThemeResource AppTextPrimaryBrush}" />
-                                                <TextBlock Text="A wide timeline above one compact bar: times on the left, transport centered, playback options on the right."
+                                                <TextBlock Text="A centered floating capsule: time and timeline above streamlined playback controls."
                                                            FontSize="12"
                                                            Foreground="{ThemeResource AppTextSecondaryBrush}"
                                                            TextWrapping="Wrap"
                                                            LineHeight="17" />
                                             </StackPanel>
 
-                                            <!-- Mini Visual Preview: Minimal (full-width timeline above a single bar) -->
+                                            <!-- Mini Visual Preview: one floating capsule with time, timeline, and controls -->
                                             <Border Grid.Column="1"
                                                     Width="148"
                                                     Height="74"
@@ -835,35 +835,51 @@
                                                         </Border.Background>
                                                     </Border>
 
-                                                    <StackPanel VerticalAlignment="Bottom" Margin="8,0,8,7" Spacing="5">
-                                                        <!-- Full-width timeline -->
-                                                        <Grid Height="2">
-                                                            <Border Background="#40FFFFFF" CornerRadius="1" />
-                                                            <Border Width="84" HorizontalAlignment="Left" Background="#FFFFFF" CornerRadius="1" />
-                                                        </Grid>
-                                                        <!-- Single control bar -->
-                                                        <Border Height="16" CornerRadius="8" Background="#3C090B12" BorderBrush="#2CFFFFFF" BorderThickness="1">
-                                                            <Grid ColumnDefinitions="Auto,*,Auto" Margin="6,0,6,0">
-                                                                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
-                                                                    <Border Width="9" Height="3" CornerRadius="1.5" Background="#B8FFFFFF" />
-                                                                    <Border Width="6" Height="3" CornerRadius="1.5" Background="#60FFFFFF" />
-                                                                </StackPanel>
-                                                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="3" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                                                    <Border Width="7" Height="7" CornerRadius="3.5" Background="#34FFFFFF" />
-                                                                    <Border Width="10" Height="10" CornerRadius="5" Background="#5CFFFFFF" BorderBrush="#50FFFFFF" BorderThickness="1">
-                                                                        <FontIcon Glyph="&#xE768;" FontSize="5" Foreground="#FFFFFF" />
-                                                                    </Border>
-                                                                    <Border Width="7" Height="7" CornerRadius="3.5" Background="#34FFFFFF" />
-                                                                </StackPanel>
-                                                                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                                                    <Border Width="5" Height="5" CornerRadius="2.5" Background="#60FFFFFF" />
-                                                                    <Border Width="5" Height="5" CornerRadius="2.5" Background="#60FFFFFF" />
-                                                                    <Border Width="5" Height="5" CornerRadius="2.5" Background="#60FFFFFF" />
-                                                                    <Border Width="5" Height="5" CornerRadius="2.5" Background="#60FFFFFF" />
-                                                                </StackPanel>
+                                                    <Border Width="126"
+                                                            Height="48"
+                                                            HorizontalAlignment="Center"
+                                                            VerticalAlignment="Bottom"
+                                                            Margin="0,0,0,8"
+                                                            CornerRadius="12"
+                                                            Background="#66090B12"
+                                                            BorderBrush="#38FFFFFF"
+                                                            BorderThickness="1"
+                                                            Padding="7,4">
+                                                        <Grid RowDefinitions="Auto,Auto" RowSpacing="3">
+                                                            <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="4">
+                                                                <TextBlock Text="12:34"
+                                                                           FontSize="6"
+                                                                           FontWeight="SemiBold"
+                                                                           Foreground="#F2FFFFFF"
+                                                                           VerticalAlignment="Center" />
+                                                                <Grid Grid.Column="1" Height="2" VerticalAlignment="Center">
+                                                                    <Border Background="#45FFFFFF" CornerRadius="1" />
+                                                                    <Border Width="35" HorizontalAlignment="Left" Background="#FFFFFF" CornerRadius="1" />
+                                                                </Grid>
+                                                                <TextBlock Grid.Column="2"
+                                                                           Text="1:42:08"
+                                                                           FontSize="6"
+                                                                           Foreground="#B8FFFFFF"
+                                                                           VerticalAlignment="Center" />
                                                             </Grid>
-                                                        </Border>
-                                                    </StackPanel>
+                                                            <StackPanel Grid.Row="1"
+                                                                        Orientation="Horizontal"
+                                                                        HorizontalAlignment="Center"
+                                                                        VerticalAlignment="Center"
+                                                                        Spacing="5">
+                                                                <FontIcon Glyph="&#xEE35;" FontSize="7" Foreground="#D8FFFFFF">
+                                                                    <FontIcon.RenderTransform>
+                                                                        <ScaleTransform ScaleX="-1" />
+                                                                    </FontIcon.RenderTransform>
+                                                                </FontIcon>
+                                                                <FontIcon Glyph="&#xE768;" FontSize="10" Foreground="#FFFFFF" />
+                                                                <FontIcon Glyph="&#xEE35;" FontSize="7" Foreground="#D8FFFFFF" />
+                                                                <Rectangle Width="1" Height="8" Fill="#50FFFFFF" />
+                                                                <FontIcon Glyph="&#xE767;" FontSize="7" Foreground="#D8FFFFFF" />
+                                                                <FontIcon Glyph="&#xE713;" FontSize="7" Foreground="#D8FFFFFF" />
+                                                            </StackPanel>
+                                                        </Grid>
+                                                    </Border>
                                                 </Grid>
                                             </Border>
                                         </Grid>
@@ -878,7 +894,7 @@
                                     Padding="14,10">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                     <FontIcon Glyph="&#xE946;" FontSize="13" Foreground="{ThemeResource AppTextSecondaryBrush}" />
-                                    <TextBlock Text="HUD style and HUD appearance are independent: either style works with Tinted or Transparent, and both apply live to every open playback window."
+                                    <TextBlock Text="HUD style and HUD appearance are independent: either style works with Tinted or Liquid Glass, and both apply live to every open playback window."
                                                FontSize="11.5"
                                                Foreground="{ThemeResource AppTextSecondaryBrush}"
                                                TextWrapping="Wrap" />
@@ -915,7 +931,7 @@
                                 </StackPanel>
                             </Grid>
 
-                            <TextBlock Text="Choose between a minimal dark-tinted HUD or River's classic translucent Liquid Glass HUD."
+                            <TextBlock Text="Choose a subtle dark tint or River's translucent Liquid Glass material. Appearance never changes the selected layout or its geometry."
                                        FontSize="12.5"
                                        Foreground="{ThemeResource AppTextSecondaryBrush}"
                                        TextWrapping="Wrap"
@@ -1027,7 +1043,7 @@
                                     </RadioButton>
                                 </Border>
 
-                                <!-- Option 2: Transparent -->
+                                <!-- Option 2: Liquid Glass -->
                                 <Border Background="{ThemeResource AppGlassFillBrush}"
                                         BorderBrush="{ThemeResource AppBorderBrush}"
                                         BorderThickness="1"
@@ -1039,10 +1055,10 @@
                                                  HorizontalAlignment="Stretch"
                                                  HorizontalContentAlignment="Stretch"
                                                  Foreground="{ThemeResource AppTextPrimaryBrush}"
-                                                 AutomationProperties.Name="Transparent">
+                                                 AutomationProperties.Name="Liquid Glass">
                                         <Grid ColumnDefinitions="*,Auto" Margin="6,0,0,0">
                                             <StackPanel Grid.Column="0" Spacing="4" VerticalAlignment="Center" Margin="0,0,20,0">
-                                                <TextBlock Text="Transparent"
+                                                <TextBlock Text="Liquid Glass"
                                                            FontSize="14"
                                                            FontWeight="SemiBold"
                                                            Foreground="{ThemeResource AppTextPrimaryBrush}" />
@@ -1133,6 +1149,66 @@
                                                TextWrapping="Wrap" />
                                 </StackPanel>
                             </Border>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- HUD Size Card -->
+                    <Border Background="{ThemeResource AppCardBackgroundBrush}"
+                            BorderBrush="{ThemeResource AppBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="20"
+                            Padding="24">
+                        <StackPanel Spacing="14">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Text="HUD Size"
+                                           FontSize="16"
+                                           FontWeight="SemiBold"
+                                           Foreground="{ThemeResource AppTextPrimaryBrush}"
+                                           VerticalAlignment="Center" />
+                                <Border Grid.Column="1"
+                                        Background="{ThemeResource AppGlassFillBrush}"
+                                        BorderBrush="{ThemeResource AppBorderBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="10"
+                                        Padding="10,3">
+                                    <TextBlock Text="{x:Bind ViewModel.PlayerHudSizeDisplay, Mode=OneWay}"
+                                               FontSize="11"
+                                               FontWeight="SemiBold"
+                                               Foreground="{ThemeResource AppTextPrimaryBrush}" />
+                                </Border>
+                            </Grid>
+
+                            <TextBlock Text="Scale the Minimal HUD and its interactive hit targets from 50% to 150%. Classic remains at its original 100% geometry."
+                                       FontSize="12.5"
+                                       Foreground="{ThemeResource AppTextSecondaryBrush}"
+                                       TextWrapping="Wrap"
+                                       LineHeight="18" />
+
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                                <TextBlock Text="50%"
+                                           FontSize="11"
+                                           Foreground="{ThemeResource AppTextSecondaryBrush}"
+                                           VerticalAlignment="Center" />
+                                <Slider x:Name="MinimalHudSizeSlider"
+                                        Grid.Column="1"
+                                        Minimum="50"
+                                        Maximum="150"
+                                        StepFrequency="5"
+                                        Value="{x:Bind ViewModel.PlayerHudSizeValue, Mode=TwoWay}"
+                                        HorizontalAlignment="Stretch"
+                                        VerticalAlignment="Center"
+                                        AutomationProperties.Name="Minimal HUD size" />
+                                <TextBlock Grid.Column="2"
+                                           Text="150%"
+                                           FontSize="11"
+                                           Foreground="{ThemeResource AppTextSecondaryBrush}"
+                                           VerticalAlignment="Center" />
+                            </Grid>
+
+                            <TextBlock Text="Changes apply live to all open playback windows and are remembered for future playback."
+                                       FontSize="11.5"
+                                       Foreground="{ThemeResource AppTextSecondaryBrush}"
+                                       TextWrapping="Wrap" />
                         </StackPanel>
                     </Border>
                 </StackPanel>

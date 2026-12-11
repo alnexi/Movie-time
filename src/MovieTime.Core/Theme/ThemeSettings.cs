@@ -53,6 +53,13 @@ public sealed class ThemeSettings
     public PlayerHudStyle PlayerHudStyle { get; set; } = PlayerHudStyle.Classic;
 
     /// <summary>
+    /// Size percentage for the Minimal player HUD, from 50% through 150% in 5% increments.
+    /// Classic HUD geometry remains unchanged.
+    /// </summary>
+    [JsonConverter(typeof(ResilientPlayerHudSizeConverter))]
+    public int PlayerHudSizePercent { get; set; } = PlayerHudSizeHelper.Default;
+
+    /// <summary>
     /// Computes the corresponding categorical theme mode.
     /// </summary>
     public AppThemeMode Mode => ThemeValue switch

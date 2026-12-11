@@ -10,12 +10,12 @@ namespace MovieTime.Core.Theme;
 public enum PlayerHudAppearance
 {
     /// <summary>
-    /// Minimal subtle dark-tinted controls using the classic River HUD layout without heavy glass rims or docks.
+    /// A restrained dark-tinted surface shared by the Classic and Minimal HUD layouts.
     /// </summary>
     Tinted = 0,
 
     /// <summary>
-    /// Restores River's classic translucent Liquid Glass HUD appearance with specular borders.
+    /// River's translucent Liquid Glass surface, shared by the Classic and Minimal HUD layouts.
     /// </summary>
     Transparent = 1
 }
@@ -31,7 +31,7 @@ public enum PlayerHudStyle
     Classic = 0,
 
     /// <summary>
-    /// Full-width timeline above a three-section control row, modelled on the fullscreen VLC layout.
+    /// Compact floating capsule with the timeline and time above streamlined playback controls.
     /// </summary>
     Minimal = 1
 }

@@ -183,6 +183,7 @@ public sealed class PlayerHudStyleTests : IDisposable
         Assert.Equal(0.35, loaded.ThemeValue, precision: 2);
         Assert.True(loaded.ReducedMotion);
         Assert.False(loaded.AmbientAnimationEnabled);
+        Assert.Equal(100, loaded.PlayerHudSizePercent);
     }
 
     [Theory]
@@ -474,6 +475,122 @@ public sealed class PlayerHudStyleTests : IDisposable
 
         settingsVm.SetClassicHudStyleCommand.Execute(null);
         Assert.Equal(PlayerHudStyle.Classic, settingsVm.PlayerHudStyle);
+    }
+
+    [Fact]
+    public async Task DefaultHudSize_Is100PercentAndPersistsAcrossRestarts()
+    {
+        Assert.Equal(PlayerHudSizeHelper.Default, new ThemeSettings().PlayerHudSizePercent);
+
+        var service = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
+        var loaded = await service.LoadSettingsAsync();
+        Assert.Equal(100, loaded.PlayerHudSizePercent);
+
+        using (var settingsVm = CreateSettingsViewModel(service))
+        {
+            Assert.Equal(100, settingsVm.PlayerHudSizePercent);
+            Assert.Equal(100, settingsVm.PlayerHudSizeValue);
+            Assert.Equal("100%", settingsVm.PlayerHudSizeDisplay);
+
+            await settingsVm.SetPlayerHudSizeAsync(135);
+            Assert.Equal(135, settingsVm.PlayerHudSizePercent);
+            Assert.Equal("135%", settingsVm.PlayerHudSizeDisplay);
+        }
+
+        var restartedService = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
+        var restored = await restartedService.LoadSettingsAsync();
+        Assert.Equal(135, restored.PlayerHudSizePercent);
+    }
+
+    [Theory]
+    [InlineData(-25, 50)]
+    [InlineData(52, 50)]
+    [InlineData(53, 55)]
+    [InlineData(147, 145)]
+    [InlineData(148, 150)]
+    [InlineData(999, 150)]
+    public async Task HudSize_ClampsAndQuantizesToFivePercentSteps(int requested, int expected)
+    {
+        var service = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
+        await service.UpdatePlayerHudSizeAsync(requested);
+
+        Assert.Equal(expected, service.CurrentSettings.PlayerHudSizePercent);
+        Assert.Equal(expected, PlayerHudSizeHelper.Sanitize(requested));
+    }
+
+    [Fact]
+    public void HudSize_NonFiniteValuesFallBackToDefault()
+    {
+        Assert.Equal(100, PlayerHudSizeHelper.Sanitize(double.NaN));
+        Assert.Equal(100, PlayerHudSizeHelper.Sanitize(double.PositiveInfinity));
+        Assert.Equal(100, PlayerHudSizeHelper.Sanitize(double.NegativeInfinity));
+    }
+
+    [Theory]
+    [InlineData("{\"ThemeValue\":0.4,\"PlayerHudAppearance\":\"Transparent\",\"PlayerHudStyle\":\"Minimal\",\"PlayerHudSizePercent\":\"invalid\"}", 100)]
+    [InlineData("{\"ThemeValue\":0.4,\"PlayerHudAppearance\":\"Transparent\",\"PlayerHudStyle\":\"Minimal\",\"PlayerHudSizePercent\":null}", 100)]
+    [InlineData("{\"ThemeValue\":0.4,\"PlayerHudAppearance\":\"Transparent\",\"PlayerHudStyle\":\"Minimal\",\"PlayerHudSizePercent\":{}}", 100)]
+    [InlineData("{\"ThemeValue\":0.4,\"PlayerHudAppearance\":\"Transparent\",\"PlayerHudStyle\":\"Minimal\",\"PlayerHudSizePercent\":52}", 50)]
+    [InlineData("{\"ThemeValue\":0.4,\"PlayerHudAppearance\":\"Transparent\",\"PlayerHudStyle\":\"Minimal\",\"PlayerHudSizePercent\":999}", 150)]
+    public async Task InvalidHudSizeSettings_FallBackSafelyWithoutLosingOtherSettings(string json, int expectedSize)
+    {
+        _storagePathService.EnsureDirectoriesCreated();
+        await File.WriteAllTextAsync(SettingsFile, json);
+
+        var service = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
+        var loaded = await service.LoadSettingsAsync();
+
+        Assert.Equal(expectedSize, loaded.PlayerHudSizePercent);
+        Assert.Equal(PlayerHudAppearance.Transparent, loaded.PlayerHudAppearance);
+        Assert.Equal(PlayerHudStyle.Minimal, loaded.PlayerHudStyle);
+        Assert.Equal(0.4, loaded.ThemeValue, precision: 2);
+    }
+
+    [Fact]
+    public async Task HudSize_UpdatesAllPlaybackWindowsLiveWithoutChangingAppearanceOrPlaybackState()
+    {
+        var settingsService = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
+        await settingsService.LoadSettingsAsync();
+
+        var dispatcher = new QueuedTestDispatcherService();
+        var mainPlayer = new FakeVlcPlayerService();
+        var mainTimer = new FakeHudInactivityTimer();
+        using var mainPlayerVm = CreatePlayerViewModel(
+            mainPlayer, settingsService, hudTimer: mainTimer, dispatcher: dispatcher);
+        using var secondaryPlayerVm = CreatePlayerViewModel(
+            new FakeVlcPlayerService(), settingsService, dispatcher: dispatcher, canOverrideHudAppearance: true);
+        using var settingsVm = CreateSettingsViewModel(settingsService, dispatcher);
+
+        await mainPlayerVm.InitializeAsync(CreateDummyVideoFile("hud_size_live_main.mkv"));
+        await secondaryPlayerVm.InitializeAsync(CreateDummyVideoFile("hud_size_live_secondary.mkv"));
+        mainPlayer.SimulateDurationChanged(600_000);
+        mainPlayer.SimulatePositionChanged(125_000, 125_000f / 600_000f);
+        mainPlayerVm.SetVolume(145);
+        mainPlayerVm.SetPlaybackRate(1.5f);
+        dispatcher.Flush();
+
+        bool wasPlaying = mainPlayerVm.IsPlaying;
+        long positionBefore = mainPlayerVm.PositionMs;
+        int volumeBefore = mainPlayerVm.Volume;
+        float rateBefore = mainPlayerVm.PlaybackRate;
+        int timerResetsBefore = mainTimer.StartOrResetCount;
+
+        await settingsVm.SetPlayerHudSizeAsync(137);
+        dispatcher.Flush();
+
+        Assert.Equal(135, settingsVm.PlayerHudSizePercent);
+        Assert.Equal(135, mainPlayerVm.HudSizePercent);
+        Assert.Equal(1.35, mainPlayerVm.HudScale, precision: 2);
+        Assert.Equal(135, secondaryPlayerVm.HudSizePercent);
+        Assert.Equal(1.35, secondaryPlayerVm.HudScale, precision: 2);
+        Assert.Equal(PlayerHudAppearance.Tinted, mainPlayerVm.HudAppearance);
+        Assert.Equal(PlayerHudStyle.Classic, mainPlayerVm.HudStyle);
+        Assert.Equal(wasPlaying, mainPlayerVm.IsPlaying);
+        Assert.Equal(positionBefore, mainPlayerVm.PositionMs);
+        Assert.Equal(volumeBefore, mainPlayerVm.Volume);
+        Assert.Equal(rateBefore, mainPlayerVm.PlaybackRate);
+        Assert.Equal(timerResetsBefore, mainTimer.StartOrResetCount);
+        Assert.False(mainPlayer.StopCalled);
     }
 
     private sealed class StubHudLibraryManagerService : IMLibraryManagerService

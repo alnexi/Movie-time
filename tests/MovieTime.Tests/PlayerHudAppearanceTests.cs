@@ -145,7 +145,7 @@ public sealed class PlayerHudAppearanceTests : IDisposable
             Assert.Equal(PlayerHudAppearance.Transparent, settingsVm.PlayerHudAppearance);
             Assert.True(settingsVm.IsTransparentHudSelected);
             Assert.False(settingsVm.IsTintedHudSelected);
-            Assert.Equal("Transparent", settingsVm.ActiveHudAppearanceDisplayName);
+            Assert.Equal("Liquid Glass", settingsVm.ActiveHudAppearanceDisplayName);
 
             // Simulate WinUI radio uncheck setting false on the inactive/active option cleanly
             settingsVm.IsTransparentHudSelected = false;

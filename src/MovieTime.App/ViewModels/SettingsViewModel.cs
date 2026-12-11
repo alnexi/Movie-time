@@ -33,6 +33,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
     private int _selectedTabIndex = 0; // 0 = General / Storage, 1 = Theme Experience, 2 = Software Updates, 3 = Player
     private PlayerHudAppearance _playerHudAppearance = PlayerHudAppearance.Tinted;
     private PlayerHudStyle _playerHudStyle = PlayerHudStyle.Classic;
+    private int _playerHudSizePercent = PlayerHudSizeHelper.Default;
     private bool _isLoading;
     private bool _isScanning;
     private bool _isAddDialogOpen;
@@ -115,7 +116,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
     }
 
     public string ActiveHudAppearanceDisplayName => _playerHudAppearance == PlayerHudAppearance.Transparent
-        ? "Transparent"
+        ? "Liquid Glass"
         : "Tinted";
 
     public ICommand SetTintedHudCommand { get; }
@@ -216,6 +217,60 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         {
             if (_disposed) return;
             PlayerHudAppearance = appearance;
+        }
+
+        if (_dispatcher != null)
+        {
+            _dispatcher.RunOnUi(Apply);
+        }
+        else
+        {
+            Apply();
+        }
+    }
+
+    /// <summary>
+    /// Size of the Minimal player HUD, persisted globally and applied live to every playback window.
+    /// </summary>
+    public int PlayerHudSizePercent
+    {
+        get => _playerHudSizePercent;
+        private set
+        {
+            var sanitized = PlayerHudSizeHelper.Sanitize(value);
+            if (SetProperty(ref _playerHudSizePercent, sanitized))
+            {
+                OnPropertyChanged(nameof(PlayerHudSizeValue));
+                OnPropertyChanged(nameof(PlayerHudSizeDisplay));
+            }
+        }
+    }
+
+    public double PlayerHudSizeValue
+    {
+        get => PlayerHudSizePercent;
+        set => _ = SetPlayerHudSizeAsync(PlayerHudSizeHelper.Sanitize(value));
+    }
+
+    public string PlayerHudSizeDisplay => $"{PlayerHudSizePercent}%";
+
+    public async Task SetPlayerHudSizeAsync(int sizePercent)
+    {
+        var sanitized = PlayerHudSizeHelper.Sanitize(sizePercent);
+        SyncPlayerHudSizeOnUi(sanitized);
+
+        if (_themeSettingsService != null)
+        {
+            await _themeSettingsService.UpdatePlayerHudSizeAsync(sanitized).ConfigureAwait(false);
+        }
+    }
+
+    private void SyncPlayerHudSizeOnUi(int sizePercent)
+    {
+        void Apply()
+        {
+            if (_disposed) return;
+            PlayerHudSizePercent = sizePercent;
         }
 
         if (_dispatcher != null)
@@ -668,6 +723,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         {
             _playerHudAppearance = PlayerHudAppearanceHelper.Sanitize(_themeSettingsService.CurrentSettings.PlayerHudAppearance);
             _playerHudStyle = PlayerHudStyleHelper.Sanitize(_themeSettingsService.CurrentSettings.PlayerHudStyle);
+            _playerHudSizePercent = PlayerHudSizeHelper.Sanitize(_themeSettingsService.CurrentSettings.PlayerHudSizePercent);
             _themeSettingsService.SettingsChanged += OnThemeSettingsChanged;
         }
 
@@ -886,6 +942,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
     {
         SyncPlayerHudAppearanceOnUi(settings.PlayerHudAppearance);
         SyncPlayerHudStyleOnUi(settings.PlayerHudStyle);
+        SyncPlayerHudSizeOnUi(settings.PlayerHudSizePercent);
     }
 
     public void Dispose()
@@ -909,6 +966,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
             var settings = await _themeSettingsService.LoadSettingsAsync();
             SyncPlayerHudAppearanceOnUi(settings.PlayerHudAppearance);
             SyncPlayerHudStyleOnUi(settings.PlayerHudStyle);
+            SyncPlayerHudSizeOnUi(settings.PlayerHudSizePercent);
         }
 
         await LoadLibrariesAsync();
