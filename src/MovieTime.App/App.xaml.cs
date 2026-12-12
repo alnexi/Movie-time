@@ -90,6 +90,7 @@ public partial class App : Application
         // 3. Presentation Services & Windows
         services.AddSingleton<IDispatcherService, WinUiDispatcherService>();
         services.AddSingleton<IFilePickerService, WinUiFilePickerService>();
+        services.AddSingleton<IOnlineStreamingDialogService, WinUiOnlineStreamingDialogService>();
         services.AddSingleton<IVlcPlayerService, VlcPlayerService>();
         services.AddSingleton<MovieTime.Core.Artwork.IImageProcessingService, WicImageProcessingService>();
         services.AddSingleton<MovieTime.Core.Artwork.IVideoFrameExtractor, WindowsVideoFrameExtractor>();
@@ -105,6 +106,7 @@ public partial class App : Application
         services.AddTransient<SeriesDetailsViewModel>();
         services.AddTransient<SettingsViewModel>();
         services.AddTransient<PlaylistsViewModel>();
+        services.AddTransient<OnlineStreamingViewModel>();
         services.AddTransient<PlayerViewModel>();
         services.AddTransient<UpdateNotificationViewModel>();
         services.AddTransient<MainWindow>();

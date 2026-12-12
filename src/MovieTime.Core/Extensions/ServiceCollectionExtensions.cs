@@ -7,6 +7,7 @@ using MovieTime.Core.Logging;
 using MovieTime.Core.Parsing;
 using MovieTime.Core.Scanning;
 using MovieTime.Core.Services;
+using MovieTime.Core.Streaming;
 using Serilog;
 
 namespace MovieTime.Core.Extensions;
@@ -50,6 +51,11 @@ public static class ServiceCollectionExtensions
             var logger = loggerFactory?.CreateLogger<FilenameParserEngine>() ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<FilenameParserEngine>.Instance;
             return new FilenameParserEngine(logger, storage);
         });
+
+        // Online streaming and explicit downloads
+        services.AddSingleton<YtDlpExecutableProvider>();
+        services.AddSingleton<IOnlineMediaService, OnlineMediaService>();
+        services.AddSingleton<IOnlineMediaDownloadManager, OnlineMediaDownloadManager>();
 
         // Repositories
         services.AddSingleton<IMovieRepository, Database.Repositories.MovieRepository>();

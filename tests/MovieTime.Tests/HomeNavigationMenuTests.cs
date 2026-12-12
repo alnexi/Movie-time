@@ -137,6 +137,7 @@ public sealed class HomeNavigationMenuTests : IDisposable
     [InlineData("Movies", "Movies", "Movies")]
     [InlineData("TV Shows", "TV Shows", "TV Shows")]
     [InlineData("MLibrary", "MLibrary", "Settings")]
+    [InlineData("Online Streaming", "Online Streaming", "Online Streaming")]
     [InlineData("Playlists", "Playlists", "Playlists")]
     [InlineData("Settings", "Settings", "Settings")]
     public void NavigateMenuDestinationCommand_EmitsExpectedTargetAndClosesMenu(
@@ -166,6 +167,7 @@ public sealed class HomeNavigationMenuTests : IDisposable
     [InlineData("tvshows", "TV Shows")]
     [InlineData("MediaLibraries", "MLibrary")]
     [InlineData("Media Libraries", "MLibrary")]
+    [InlineData("Online", "Online Streaming")]
     [InlineData("  playlists ", "Playlists")]
     public void NormalizeNavigationDestination_MapsExpectedAliases(string rawInput, string expectedCanonical)
     {

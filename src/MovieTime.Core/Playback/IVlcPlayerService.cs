@@ -32,6 +32,8 @@ public interface IVlcPlayerService : IDisposable
 
     Task PrewarmAsync() => Task.CompletedTask;
     Task<bool> OpenMediaAsync(string filePath, long startPositionMs = 0);
+    Task<bool> OpenOnlineMediaAsync(Uri playbackUri, IReadOnlyDictionary<string, string> httpHeaders) =>
+        OpenMediaAsync(playbackUri.AbsoluteUri);
     void Play();
     void Pause();
     void TogglePlayPause();

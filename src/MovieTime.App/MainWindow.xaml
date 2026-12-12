@@ -46,7 +46,12 @@
                              ViewModel="{x:Bind PlaylistsViewModel, Mode=OneWay}"
                              Visibility="Collapsed" />
 
-        <!-- 9. Non-Intrusive Liquid Glass Update Notification Banner (hidden during playback & Updates tab) -->
+        <!-- 9. Online Streaming Screen -->
+        <views:OnlineStreamingView x:Name="MainOnlineStreamingView"
+                                   ViewModel="{x:Bind OnlineStreamingViewModel, Mode=OneWay}"
+                                   Visibility="Collapsed" />
+
+        <!-- 10. Non-Intrusive Liquid Glass Update Notification Banner (hidden during playback & Updates tab) -->
         <controls:UpdateNotificationBanner x:Name="MainUpdateNotificationBanner"
                                            ViewModel="{x:Bind UpdateNotificationViewModel, Mode=OneWay}" />
     </Grid>

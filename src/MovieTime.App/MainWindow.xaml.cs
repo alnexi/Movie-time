@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml;
 using MovieTime.App.Common;
 using MovieTime.App.Services;
 using MovieTime.App.ViewModels;
+using MovieTime.Core.Streaming;
 
 namespace MovieTime.App;
 
@@ -22,6 +23,7 @@ public sealed partial class MainWindow : Window
     public TvShowsViewModel TvShowsViewModel { get; }
     public SeriesDetailsViewModel SeriesDetailsViewModel { get; }
     public PlaylistsViewModel PlaylistsViewModel { get; }
+    public OnlineStreamingViewModel OnlineStreamingViewModel { get; }
     public PlayerViewModel PlayerViewModel { get; }
     public UpdateNotificationViewModel? UpdateNotificationViewModel { get; }
 
@@ -44,6 +46,7 @@ public sealed partial class MainWindow : Window
         TvShowsViewModel tvShowsViewModel,
         SeriesDetailsViewModel seriesDetailsViewModel,
         PlaylistsViewModel playlistsViewModel,
+        OnlineStreamingViewModel onlineStreamingViewModel,
         PlayerViewModel playerViewModel,
         MovieTime.App.Common.IDispatcherService? dispatcherService = null,
         UpdateNotificationViewModel? updateNotificationViewModel = null)
@@ -55,6 +58,7 @@ public sealed partial class MainWindow : Window
         TvShowsViewModel = tvShowsViewModel ?? throw new ArgumentNullException(nameof(tvShowsViewModel));
         SeriesDetailsViewModel = seriesDetailsViewModel ?? throw new ArgumentNullException(nameof(seriesDetailsViewModel));
         PlaylistsViewModel = playlistsViewModel ?? throw new ArgumentNullException(nameof(playlistsViewModel));
+        OnlineStreamingViewModel = onlineStreamingViewModel ?? throw new ArgumentNullException(nameof(onlineStreamingViewModel));
         PlayerViewModel = playerViewModel ?? throw new ArgumentNullException(nameof(playerViewModel));
         UpdateNotificationViewModel = updateNotificationViewModel;
 
@@ -114,6 +118,8 @@ public sealed partial class MainWindow : Window
         SeriesDetailsViewModel.PlaybackRequested += OnSeriesPlaybackRequested;
         PlaylistsViewModel.NavigationRequested += OnNavigationRequested;
         PlaylistsViewModel.PlaybackRequested += OnPlaylistPlaybackRequested;
+        OnlineStreamingViewModel.PlaybackRequested += OnOnlinePlaybackRequested;
+        OnlineStreamingViewModel.NavigationRequested += OnNavigationRequested;
         PlayerViewModel.NavigationRequested += OnNavigationRequested;
         PlayerViewModel.FullscreenToggled += OnFullscreenToggled;
 
@@ -145,6 +151,9 @@ public sealed partial class MainWindow : Window
             _cursorMessageHook = null;
             App.Logger?.LogInformation("MainWindow.Closed event fired on MainWindow.");
             SettingsViewModel.Dispose();
+            OnlineStreamingViewModel.NavigationRequested -= OnNavigationRequested;
+            OnlineStreamingViewModel.PlaybackRequested -= OnOnlinePlaybackRequested;
+            OnlineStreamingViewModel.Dispose();
             UpdateNotificationViewModel?.Dispose();
         };
 
@@ -184,6 +193,11 @@ public sealed partial class MainWindow : Window
     private void OnPlaylistPlaybackRequested(string filePath, int? movieId, System.Collections.Generic.List<(string FilePath, int? MovieId, string Title)> queue, int startIndex)
     {
         NavigateToPlayerWithPlaylist(filePath, movieId, queue, startIndex);
+    }
+
+    private void OnOnlinePlaybackRequested(OnlineMediaSource source)
+    {
+        NavigateToOnlinePlayer(source);
     }
 
     private void OnFullscreenToggled(bool isFullscreen)
@@ -277,6 +291,11 @@ public sealed partial class MainWindow : Window
         {
             NavigateToPlaylists();
         }
+        else if (string.Equals(target, "Online Streaming", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(target, "Online", StringComparison.OrdinalIgnoreCase))
+        {
+            NavigateToOnlineStreaming();
+        }
     }
 
     private void DismissHomeMenus()
@@ -295,6 +314,7 @@ public sealed partial class MainWindow : Window
         MainTvShowsView.Visibility = Visibility.Collapsed;
         MainSeriesDetailsView.Visibility = Visibility.Collapsed;
         MainPlaylistsView.Visibility = Visibility.Collapsed;
+        MainOnlineStreamingView.Visibility = Visibility.Collapsed;
         MainPlayerView.Visibility = Visibility.Collapsed;
         MainMoviesView.Visibility = Visibility.Visible;
         SyncUpdateBannerContext();
@@ -311,6 +331,7 @@ public sealed partial class MainWindow : Window
         MainMovieDetailsView.Visibility = Visibility.Collapsed;
         MainSeriesDetailsView.Visibility = Visibility.Collapsed;
         MainPlaylistsView.Visibility = Visibility.Collapsed;
+        MainOnlineStreamingView.Visibility = Visibility.Collapsed;
         MainPlayerView.Visibility = Visibility.Collapsed;
         MainTvShowsView.Visibility = Visibility.Visible;
         SyncUpdateBannerContext();
@@ -328,6 +349,7 @@ public sealed partial class MainWindow : Window
         MainTvShowsView.Visibility = Visibility.Collapsed;
         MainSeriesDetailsView.Visibility = Visibility.Collapsed;
         MainPlaylistsView.Visibility = Visibility.Collapsed;
+        MainOnlineStreamingView.Visibility = Visibility.Collapsed;
         MainPlayerView.Visibility = Visibility.Collapsed;
         MainHomeView.Visibility = Visibility.Visible;
         SyncUpdateBannerContext();
@@ -355,6 +377,7 @@ public sealed partial class MainWindow : Window
         MainTvShowsView.Visibility = Visibility.Collapsed;
         MainSeriesDetailsView.Visibility = Visibility.Collapsed;
         MainPlaylistsView.Visibility = Visibility.Collapsed;
+        MainOnlineStreamingView.Visibility = Visibility.Collapsed;
         MainPlayerView.Visibility = Visibility.Collapsed;
         MainSettingsView.Visibility = Visibility.Visible;
         if (openUpdatesTab)
@@ -379,10 +402,26 @@ public sealed partial class MainWindow : Window
         MainMovieDetailsView.Visibility = Visibility.Collapsed;
         MainTvShowsView.Visibility = Visibility.Collapsed;
         MainSeriesDetailsView.Visibility = Visibility.Collapsed;
+        MainOnlineStreamingView.Visibility = Visibility.Collapsed;
         MainPlayerView.Visibility = Visibility.Collapsed;
         MainPlaylistsView.Visibility = Visibility.Visible;
         SyncUpdateBannerContext();
         _ = PlaylistsViewModel.InitializeAsync();
+    }
+
+    public void NavigateToOnlineStreaming()
+    {
+        ExitPlayerMode();
+        DismissHomeMenus();
+        MainHomeView.Visibility = Visibility.Collapsed;
+        MainMoviesView.Visibility = Visibility.Collapsed;
+        MainSettingsView.Visibility = Visibility.Collapsed;
+        MainMovieDetailsView.Visibility = Visibility.Collapsed;
+        MainTvShowsView.Visibility = Visibility.Collapsed;
+        MainSeriesDetailsView.Visibility = Visibility.Collapsed;
+        MainPlaylistsView.Visibility = Visibility.Collapsed;
+        MainOnlineStreamingView.Visibility = Visibility.Visible;
+        SyncUpdateBannerContext();
     }
 
     public void NavigateToMovieDetails(int? movieId)
@@ -395,6 +434,7 @@ public sealed partial class MainWindow : Window
         MainTvShowsView.Visibility = Visibility.Collapsed;
         MainSeriesDetailsView.Visibility = Visibility.Collapsed;
         MainPlaylistsView.Visibility = Visibility.Collapsed;
+        MainOnlineStreamingView.Visibility = Visibility.Collapsed;
         MainPlayerView.Visibility = Visibility.Collapsed;
         MainMovieDetailsView.Visibility = Visibility.Visible;
         SyncUpdateBannerContext();
@@ -411,6 +451,7 @@ public sealed partial class MainWindow : Window
         MainMovieDetailsView.Visibility = Visibility.Collapsed;
         MainTvShowsView.Visibility = Visibility.Collapsed;
         MainPlaylistsView.Visibility = Visibility.Collapsed;
+        MainOnlineStreamingView.Visibility = Visibility.Collapsed;
         MainPlayerView.Visibility = Visibility.Collapsed;
         MainSeriesDetailsView.Visibility = Visibility.Visible;
         SyncUpdateBannerContext();
@@ -433,6 +474,7 @@ public sealed partial class MainWindow : Window
         MainTvShowsView.Visibility = Visibility.Collapsed;
         MainSeriesDetailsView.Visibility = Visibility.Collapsed;
         MainPlaylistsView.Visibility = Visibility.Collapsed;
+        MainOnlineStreamingView.Visibility = Visibility.Collapsed;
 
         App.Logger?.LogInformation("NavigateToPlayer: Setting MainPlayerView.Visibility = Visible...");
         MainPlayerView.Visibility = Visibility.Visible;
@@ -446,6 +488,32 @@ public sealed partial class MainWindow : Window
         App.Logger?.LogInformation("NavigateToPlayer: Calling PlayerViewModel.InitializeAsync with episodeId={EpId}...", episodeId);
         _ = PlayerViewModel.InitializeAsync(filePath, movieId, episodeId);
         App.Logger?.LogInformation("NavigateToPlayer: Finished dispatching InitializeAsync.");
+    }
+
+    public void NavigateToOnlinePlayer(OnlineMediaSource source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        if (TryRouteToOnlinePlaybackWindow(source))
+        {
+            return;
+        }
+
+        ExitPlayerMode();
+        DismissHomeMenus();
+        MainHomeView.Visibility = Visibility.Collapsed;
+        MainMoviesView.Visibility = Visibility.Collapsed;
+        MainSettingsView.Visibility = Visibility.Collapsed;
+        MainMovieDetailsView.Visibility = Visibility.Collapsed;
+        MainTvShowsView.Visibility = Visibility.Collapsed;
+        MainSeriesDetailsView.Visibility = Visibility.Collapsed;
+        MainPlaylistsView.Visibility = Visibility.Collapsed;
+        MainOnlineStreamingView.Visibility = Visibility.Collapsed;
+        MainPlayerView.Visibility = Visibility.Visible;
+        MainPlayerView.SetPlaybackWindowActive(_isWindowActive);
+        SyncUpdateBannerContext();
+        MainPlayerView.FocusForPlayback();
+        MainPlayerView.EnsureVideoSurfaceAttached();
+        _ = PlayerViewModel.InitializeOnlineAsync(source);
     }
 
     public void NavigateToPlayerWithPlaylist(string filePath, int? movieId, System.Collections.Generic.List<(string FilePath, int? MovieId, string Title)> queue, int startIndex)
@@ -463,6 +531,7 @@ public sealed partial class MainWindow : Window
         MainTvShowsView.Visibility = Visibility.Collapsed;
         MainSeriesDetailsView.Visibility = Visibility.Collapsed;
         MainPlaylistsView.Visibility = Visibility.Collapsed;
+        MainOnlineStreamingView.Visibility = Visibility.Collapsed;
 
         MainPlayerView.Visibility = Visibility.Visible;
         MainPlayerView.SetPlaybackWindowActive(_isWindowActive);
@@ -471,6 +540,38 @@ public sealed partial class MainWindow : Window
         MainPlayerView.EnsureVideoSurfaceAttached();
 
         _ = PlayerViewModel.InitializeWithPlaylistAsync(filePath, movieId, queue, startIndex);
+    }
+
+    private bool TryRouteToOnlinePlaybackWindow(OnlineMediaSource source)
+    {
+        var playbackUrl = source.PlaybackUrl;
+        if (_playbackWindows.TryGet(playbackUrl, out var existingWindow) && existingWindow != null)
+        {
+            existingWindow.Activate();
+            return true;
+        }
+
+        if (MainPlayerView.Visibility == Visibility.Visible &&
+            !PlayerViewModel.HasError &&
+            string.Equals(PlayerViewModel.FilePath, playbackUrl, StringComparison.OrdinalIgnoreCase))
+        {
+            Activate();
+            return true;
+        }
+
+        bool embeddedPlaybackOpen = MainPlayerView.Visibility == Visibility.Visible &&
+            !PlayerViewModel.HasError &&
+            !string.IsNullOrWhiteSpace(PlayerViewModel.FilePath);
+        if (!embeddedPlaybackOpen && _playbackWindows.Count == 0)
+        {
+            return false;
+        }
+
+        if (!_isClosingPlaybackWindows)
+        {
+            OpenPlaybackWindow(playbackUrl, null, null, null, 0, source);
+        }
+        return true;
     }
 
     private bool TryRouteToPlaybackWindow(
@@ -520,7 +621,8 @@ public sealed partial class MainWindow : Window
         int? movieId,
         int? episodeId,
         System.Collections.Generic.List<(string FilePath, int? MovieId, string Title)>? queue,
-        int startIndex)
+        int startIndex,
+        OnlineMediaSource? onlineSource = null)
     {
         VlcPlayerService? playerService = null;
         PlayerViewModel? playerViewModel = null;
@@ -545,7 +647,14 @@ public sealed partial class MainWindow : Window
             }
 
             playbackWindow.Activate();
-            playbackWindow.StartPlayback(filePath, movieId, episodeId, queue, startIndex);
+            if (onlineSource == null)
+            {
+                playbackWindow.StartPlayback(filePath, movieId, episodeId, queue, startIndex);
+            }
+            else
+            {
+                playbackWindow.StartOnlinePlayback(onlineSource);
+            }
         }
         catch (Exception ex)
         {

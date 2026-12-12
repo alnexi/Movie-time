@@ -7,7 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [1.7.2] - Unreleased (River — Minimal HUD Alignment)
+## [2.0.0-beta.1] - Unreleased (River — Online Streaming)
+
+### Added
+- **Online Streaming (Developer Beta)**: Added a dedicated screen for direct HTTP/HTTPS media URLs (including HLS and DASH manifests) and supported public website links resolved by a pinned, SHA-256-verified yt-dlp executable. Resolved media uses River’s existing LibVLC player and multi-window routing; website compatibility varies, and DRM, sign-in, and access restrictions are not bypassed.
+- **Explicit, Safe Downloads**: Downloads start only after the user selects Download and chooses a destination. Existing files require separate replacement approval; downloads stage beside the destination, report progress, support cancellation, and remove partial data on failure or cancellation. Streaming and source resolution do not save media or add online sources to the local library.
+
+### Tests
+- Added online URL validation, direct-stream and website-resolution behavior, playback/library isolation, download staging, overwrite confirmation, cancellation cleanup, and service-registration coverage.
+
+## [1.7.2] - 2026-12-12 (River — Minimal HUD Alignment)
 
 ### Fixed
 - **Minimal HUD Playback Controls**: Shifted the rewind, play/pause, and forward group left inside the existing capsule while preserving its button geometry, spacing, and the positions of the other HUD controls.

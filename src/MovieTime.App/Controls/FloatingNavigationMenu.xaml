@@ -367,6 +367,46 @@
                         </Grid>
 
                         <Grid>
+                            <Border x:Name="OnlineStreamingActiveSurface"
+                                    CornerRadius="9"
+                                    Background="#18FFFFFF"
+                                    BorderBrush="#22FFFFFF"
+                                    BorderThickness="1"
+                                    IsHitTestVisible="False"
+                                    Visibility="Collapsed">
+                                <Border Width="2.5" Height="14" CornerRadius="1.5"
+                                        Background="#F4F4F8"
+                                        HorizontalAlignment="Left" VerticalAlignment="Center"
+                                        Margin="4.5,0,0,0" />
+                            </Border>
+                            <Button x:Name="OnlineStreamingMenuButton"
+                                    Style="{StaticResource FloatingMenuItemButtonStyle}"
+                                    Tag="Online Streaming"
+                                    Click="OnMenuItemClick"
+                                    AutomationProperties.Name="Online Streaming">
+                                <StackPanel Orientation="Horizontal" Spacing="11" VerticalAlignment="Center">
+                                    <Viewbox Width="15" Height="15" VerticalAlignment="Center">
+                                        <Canvas Width="24" Height="24">
+                                            <Path x:Name="OnlineStreamingIconPath"
+                                                  Data="M8 5L19 12L8 19Z M4 5V19"
+                                                  Stroke="#D6D6DF"
+                                                  StrokeThickness="1.75"
+                                                  StrokeStartLineCap="Round"
+                                                  StrokeEndLineCap="Round"
+                                                  StrokeLineJoin="Round" />
+                                        </Canvas>
+                                    </Viewbox>
+                                    <TextBlock x:Name="OnlineStreamingLabel"
+                                               Text="Online Streaming"
+                                               FontSize="13.5"
+                                               FontWeight="Medium"
+                                               Foreground="#D6D6DF"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+
+                        <Grid>
                             <Border x:Name="PlaylistsActiveSurface"
                                     CornerRadius="9"
                                     Background="#18FFFFFF"

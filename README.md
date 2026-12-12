@@ -12,8 +12,8 @@
   <a href="https://github.com/alnexi/Movie-time"><img src="https://img.shields.io/badge/Windows-10%20%7C%2011%20(x64)-0078D7?logo=windows" alt="Windows 10 and 11 x64" /></a>
   <a href="https://dotnet.microsoft.com/"><img src="https://img.shields.io/badge/.NET-10.0%20LTS%20(x64)-512BD4?logo=dotnet" alt=".NET 10" /></a>
   <a href="https://learn.microsoft.com/en-us/windows/apps/winui/winui3/"><img src="https://img.shields.io/badge/WinUI%203-Windows%20App%20SDK%201.7-0078D7" alt="WinUI 3" /></a>
-  <a href="https://github.com/alnexi/Movie-time/releases"><img src="https://img.shields.io/badge/Release-v1.7.2-blue" alt="Release v1.7.2" /></a>
-  <a href="https://github.com/alnexi/Movie-time"><img src="https://img.shields.io/badge/Automated%20Tests-574%20Passed-brightgreen" alt="574 Tests Passed" /></a>
+  <a href="https://github.com/alnexi/Movie-time/releases/tag/v2.0.0-beta.1"><img src="https://img.shields.io/badge/Developer%20Beta-v2.0.0--beta.1-blue" alt="Developer Beta v2.0.0-beta.1" /></a>
+  <a href="https://github.com/alnexi/Movie-time/actions/workflows/windows-ci.yml"><img src="https://img.shields.io/badge/Automated%20Tests-Windows%20CI-brightgreen" alt="Windows CI tests" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT License" /></a>
 </p>
 
@@ -23,7 +23,7 @@
 
 **River** is a native Windows application built for movie and television lovers who curate their own media collections on local hard drives and network storage. It combines the visual elegance of a premium streaming service with the independence, speed, and privacy of a standalone desktop player.
 
-Everything in River runs 100% locally. There are no cloud accounts, no subscription paywalls, no tracking telemetry, and no third-party web scrapers altering your files. Your files remain untouched, and your watch history stays entirely on your computer in a local SQLite database.
+River’s library and watch history remain local. There are no cloud accounts, subscription paywalls, or tracking telemetry. Local media files are never modified by library management or playback. Optional online streaming uses public HTTP/HTTPS sources only when you explicitly request playback; online sources are not added to the local library, and downloads are saved only after you explicitly choose a destination.
 
 <p align="center">
   <img src="src/MovieTime.App/Assets/Theme/night_scene_clean.png" alt="River Night Theme Scene" width="85%" />
@@ -34,9 +34,9 @@ Everything in River runs 100% locally. There are no cloud accounts, no subscript
 ## Key Features
 
 ### 1. Local-First & Privacy-Focused
-- **Zero Cloud Dependencies**: Operates entirely offline without internet connectivity.
-- **Local SQLite Database**: Stores all metadata, collections, playlists, and resume progress in an embedded, high-performance WAL-mode SQLite database located at `%LocalAppData%\MovieTime`.
-- **Absolute Data Safety**: River never moves, renames, deletes, or modifies your media files during indexing or playback. Removing a folder or library unregisters it from the database without touching the physical files on disk.
+- **Local-First Library**: Library browsing, organization, playlists, and local playback remain available offline; internet is used only for optional online streams and network-backed app services.
+- **Local SQLite Database**: Stores local-library metadata, collections, playlists, and resume progress in an embedded, high-performance WAL-mode SQLite database located at `%LocalAppData%\MovieTime`. Online sources are kept separate.
+- **Absolute Data Safety**: River never moves, renames, deletes, or modifies local media files during indexing or playback. Removing a folder or library unregisters it from the database without touching physical files. Online playback does not save media; downloads require an explicit action and destination.
 
 ### 2. Dark Cinematic Visual Identity
 - **Liquid Glass Design System**: Deep translucent acrylic surfaces, subtle specular rim lighting, and chromatic dispersion gradients engineered specifically for dark room viewing.
@@ -47,7 +47,7 @@ Everything in River runs 100% locally. There are no cloud accounts, no subscript
 
 ### 3. Native Embedded Video Player
 - **LibVLC Engine with Hardware Decoding**: Built directly on native LibVLC 3.0.24 via LibVLCSharp, providing smooth, hardware-accelerated playback for virtually every container and codec (`MKV`, `MP4`, `AVI`, `MOV`, `HEVC/H.265`, `H.264`, `AV1`, `VP9`, `10-bit HDR`).
-- **Single-Window Integration**: Plays seamlessly inside River's main interface—no detached player windows or third-party background executables.
+- **Native Window Integration**: Plays inside River's main interface or a dedicated River playback window, with no third-party VLC output window.
 - **Customizable Player HUD**: Clean, auto-hiding playback controls featuring a draggable timeline scrubber, elapsed/remaining time indicators, media stream information, and switchable **Tinted** (minimal contrast, default) and **Transparent** (classic Liquid Glass) HUD appearances under **Settings → Player**. For TV episodes, an explicit **Next Episode** action appears with 90 seconds or less remaining when the next library episode is available.
 - **Comprehensive Audio & Subtitle Control**:
   - Switch between embedded audio streams or attach external audio files (`.mka`, `.aac`, `.mp3`) with `±100ms` sync adjustment.
@@ -64,6 +64,12 @@ Everything in River runs 100% locally. There are no cloud accounts, no subscript
   - `[` / `]`: Decrease / increase playback speed by 0.1x
   - `F` / `Alt+Enter`: Toggle edge-to-edge fullscreen
   - `Esc`: Exit player and return to media details
+
+#### Optional Online Streaming (Developer Beta)
+- Play direct HTTP/HTTPS video URLs, including HLS (`.m3u8`) and DASH (`.mpd`) manifests, or resolve supported public website links with a pinned yt-dlp executable whose SHA-256 is verified on first use.
+- Website support varies by site; River does not bypass DRM, sign-in requirements, or access restrictions.
+- Online media uses the same LibVLC player, controls, and multi-window behavior as local playback, but remains separate from library records and local watch progress.
+- Downloads are never automatic: choose **Download…**, select a destination, confirm replacement if needed, and monitor or cancel the transfer. Failed or canceled partial data is cleaned up.
 
 ### 4. Smart Library Management (`MLibrary`)
 - **Multi-Drive Architecture**: Automatically enumerates all available internal and external drives (`C:`, `D:`, `E:`) and organizes media into isolated `MLibrary` root directories (e.g., `D:\MLibrary`).
@@ -190,10 +196,10 @@ Both `River-Setup-x64.exe` and `River-Setup-x64.exe.sha256` are validated and ou
 
 ## Project Status & Limitations
 
-- **Current Version**: `v1.7.2` (Stable release target).
+- **Current Version**: `v2.0.0-beta.1` (opt-in Developer Beta; Stable remains `v1.7.2`).
 - **Maintenance**: Actively maintained.
 - **Hardware Platform**: River is built specifically for 64-bit (`x64`) Windows. 32-bit (x86) and ARM64 architectures are not currently supported.
-- **Storage Model**: River is designed exclusively for local and network-attached storage. It intentionally does not provide cloud synchronization or account login.
+- **Storage Model**: River's library is designed for local and network-attached storage. Optional online streams are kept separate; River does not provide cloud synchronization or account login.
 - **Code Signing**: Installer binaries are currently unsigned (no Authenticode code-signing certificate is configured). In-app update verification enforces official HTTPS GitHub release origins and SHA-256 checksum verification, and inspects Windows trust status if a signed build is supplied.
 
 ---
