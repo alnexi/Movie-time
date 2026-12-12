@@ -1456,7 +1456,6 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         finally
         {
             _isDraggingSlider = false;
-            StopHudInactivityTimer();
             try
             {
                 await _playerService.StopAsync().ConfigureAwait(false);
@@ -1465,6 +1464,7 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
             {
                 _logger.LogWarning(ex, "Non-fatal error stopping player service.");
             }
+            StopHudInactivityTimer();
 
             RunOnUi(() =>
             {

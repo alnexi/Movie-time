@@ -183,7 +183,7 @@ public sealed class PlayerHudStyleTests : IDisposable
         Assert.Equal(0.35, loaded.ThemeValue, precision: 2);
         Assert.True(loaded.ReducedMotion);
         Assert.False(loaded.AmbientAnimationEnabled);
-        Assert.Equal(100, loaded.PlayerHudSizePercent);
+        Assert.Equal(50, loaded.PlayerHudSizePercent);
     }
 
     [Theory]

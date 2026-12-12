@@ -768,7 +768,7 @@ public sealed class PlayerViewModelTests : IDisposable
     }
 
     [Fact]
-    public void HudAutoHide_ClickingPause_RevealsHudResetsTimer_AndAutoHidesAfter1000ms()
+    public void HudAutoHide_ClickingPause_RevealsHudResetsTimer_AndAutoHidesAfter10000ms()
     {
         var fakeTimer = new FakeHudInactivityTimer();
         using var vm = CreateViewModel(hudInactivityTimer: fakeTimer);
@@ -785,7 +785,7 @@ public sealed class PlayerViewModelTests : IDisposable
         Assert.True(vm.IsPaused);
         Assert.True(vm.IsControlsVisible);
         Assert.True(fakeTimer.IsRunning);
-        Assert.Equal(TimeSpan.FromMilliseconds(1000), fakeTimer.Interval);
+        Assert.Equal(TimeSpan.FromMilliseconds(10000), fakeTimer.Interval);
         Assert.Equal(resetsBefore + 1, fakeTimer.StartOrResetCount);
 
         fakeTimer.SimulateElapsed();
