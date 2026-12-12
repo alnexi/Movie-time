@@ -1,4 +1,4 @@
-name: Publish River v1.6.0 Stable
+name: Publish River v1.7.0 Stable
 
 on:
   workflow_run:
@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   publish:
-    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository }}
+    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository }}
     runs-on: ubuntu-latest
     env:
       RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
@@ -26,7 +26,7 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
 
-      - name: Confirm this is the current, unreleased stable v1.6.0 commit
+      - name: Confirm the tested stable commit and preserve historical releases
         id: guard
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
@@ -40,26 +40,85 @@ jobs:
             exit 0
           fi
 
-          if ! grep -Fq 'public const string ApplicationVersion = "1.6.0";' src/MovieTime.Core/AppConstants.cs ||
-             ! grep -Fq '<Version>1.6.0</Version>' src/MovieTime.App/MovieTime.App.csproj; then
+          if ! grep -Fq 'public const string ApplicationVersion = "1.7.0";' src/MovieTime.Core/AppConstants.cs ||
+             ! grep -Fq '<Version>1.7.0</Version>' src/MovieTime.App/MovieTime.App.csproj; then
             echo 'skip=true' >> "$GITHUB_OUTPUT"
-            echo 'Skipping: this commit is no longer the River 1.6.0 stable release candidate.' >> "$GITHUB_STEP_SUMMARY"
+            echo 'Skipping: this commit is not the River v1.7.0 stable release candidate.' >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
 
-          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/v1.6.0" >/dev/null 2>&1; then
-            echo 'skip=true' >> "$GITHUB_OUTPUT"
-            echo 'Skipping: v1.6.0 has already been published.' >> "$GITHUB_STEP_SUMMARY"
-            exit 0
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/v1.7.0" >/dev/null 2>&1 ||
+             gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v1.7.0" >/dev/null 2>&1; then
+            echo 'v1.7.0 already exists; refusing to replace or mutate a published release.' >&2
+            exit 1
           fi
 
+          verify_previous_release() {
+            local tag="$1" expected_id="$2" expected_name="$3" expected_target="$4"
+            local expected_prerelease="$5" installer_size="$6" installer_digest="$7" checksum_digest="$8"
+            local release
+            release="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag")"
+            jq -e \
+              --argjson expected_id "$expected_id" \
+              --arg expected_tag "$tag" \
+              --arg expected_name "$expected_name" \
+              --arg expected_target "$expected_target" \
+              --argjson expected_prerelease "$expected_prerelease" \
+              --argjson installer_size "$installer_size" \
+              --arg installer_digest "sha256:$installer_digest" \
+              --arg checksum_digest "sha256:$checksum_digest" '
+                .id == $expected_id and
+                .tag_name == $expected_tag and
+                .name == $expected_name and
+                .target_commitish == $expected_target and
+                .draft == false and
+                .prerelease == $expected_prerelease and
+                ([.assets[] | {name, size, digest}] | sort_by(.name)) == [
+                  {"name":"River-Setup-x64.exe","size":$installer_size,"digest":$installer_digest},
+                  {"name":"River-Setup-x64.exe.sha256","size":86,"digest":$checksum_digest}
+                ]
+              ' <<< "$release" >/dev/null
+          }
+
+          verify_previous_release \
+            'v1.6.0' 476258677 'River v1.6.0' '889eb5247753ecb53c6641d7676e4bac6882a0b8' \
+            false 197198681 'ea188b483b0675e738a2f7b2fb34a2dff3f552d3be3b3483a4fa3b94982e34ed' \
+            '61a87cf2b86bf0b9066dc7a46750019c484834a0295b743b2d28928457cfaa04'
+          verify_previous_release \
+            'v1.7.0-beta.1' 478028673 'River 1.7.0 Beta 1' 'e080dbac09b06fc72814f9309b0872e92e7723fa' \
+            true 197213031 '7b8c378ab850e7677ac2fb362469b4b9c4a7100aad59ba35605aef288b5c2ec0' \
+            'b90f079a507f0f01d28aee113d1fad961fc5c1167c56b4b4cf0e051b750ebca4'
+          verify_previous_release \
+            'v1.7.0-beta.2' 479226894 'River 1.7.0 Beta 2' '1ddab1563d5b69cc5262eafecc0e3e4030836219' \
+            true 197213543 'e2c364d3502d5cc6edb5ba5bed765c35e101da91ad3db6b8eef94cf970c5eb38' \
+            'dd00d73451a1b86216bd4d9f65f7480267c7bf590a1a578906d99ff0f910f525'
+
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest")"
+          jq -e '
+            .id == 476258677 and
+            .tag_name == "v1.6.0" and
+            .name == "River v1.6.0" and
+            .target_commitish == "889eb5247753ecb53c6641d7676e4bac6882a0b8" and
+            .draft == false and
+            .prerelease == false
+          ' <<< "$latest" >/dev/null
+
+          releases="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100")"
+          jq -e 'all(.[]; .tag_name != "v1.7.0") and length > 0' <<< "$releases" >/dev/null
+          jq '
+            map({
+              id, tag_name, name, target_commitish, draft, prerelease,
+              created_at, updated_at, published_at, body,
+              assets: ([.assets[]? | {id, name, size, digest, browser_download_url, created_at, updated_at}] | sort_by(.name))
+            }) | sort_by(.id)
+          ' <<< "$releases" > "$RUNNER_TEMP/preexisting-releases.json"
           echo 'skip=false' >> "$GITHUB_OUTPUT"
 
       - name: Download the verified installer from this successful CI run
         if: steps.guard.outputs.skip == 'false'
         uses: actions/download-artifact@v4
         with:
-          name: river-1.6.0-installer-x64
+          name: river-1.7.0-installer-x64
           path: release-assets
           repository: ${{ github.repository }}
           run-id: ${{ github.event.workflow_run.id }}
@@ -77,6 +136,7 @@ jobs:
           test -s "$checksum"
 
           actual="$(sha256sum "$installer" | awk '{print $1}')"
+          checksum_sha="$(sha256sum "$checksum" | awk '{print $1}')"
           expected_line="$actual  River-Setup-x64.exe"
           checksum_line="$(cat "$checksum")"
           if [[ "$checksum_line" != "$expected_line" ]]; then
@@ -85,61 +145,94 @@ jobs:
           fi
 
           echo "sha256=$actual" >> "$GITHUB_OUTPUT"
+          echo "checksum_sha256=$checksum_sha" >> "$GITHUB_OUTPUT"
           echo "size=$(stat -c '%s' "$installer")" >> "$GITHUB_OUTPUT"
+          echo "checksum_size=$(stat -c '%s' "$checksum")" >> "$GITHUB_OUTPUT"
 
-      - name: Publish the stable release at the tested commit
+      - name: Publish the stable release at the exact tested commit
         if: steps.guard.outputs.skip == 'false'
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          INSTALLER_SHA: ${{ steps.verify.outputs.sha256 }}
+          INSTALLER_SIZE: ${{ steps.verify.outputs.size }}
         shell: bash
         run: |
           set -euo pipefail
-          actual='${{ steps.verify.outputs.sha256 }}'
+          current_main="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')"
+          if [[ "$current_main" != "$RELEASE_SHA" ]]; then
+            echo "Refusing to publish: main advanced from tested commit $RELEASE_SHA to $current_main." >&2
+            exit 1
+          fi
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/v1.7.0" >/dev/null 2>&1 ||
+             gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v1.7.0" >/dev/null 2>&1; then
+            echo 'v1.7.0 appeared before publication; refusing to replace it.' >&2
+            exit 1
+          fi
+
           notes="$(cat <<EOF
-          # River v1.6.0 — Multi-Window Playback
+          # River v1.7.0 — HUD Refinements
 
           ## What's New
-          - **Independent multi-window playback:** Play videos in separate River windows, each with its own playback session, controls, and HUD appearance.
-          - **Refined secondary windows:** A dark native title bar retains Minimize, Maximize/Restore, and Close controls, while main-window-only Back and Home controls are omitted.
+          - **Refined Minimal HUD:** A wider, flatter capsule, with a recommended 50% default size while preserving existing saved preferences.
+          - **Standalone playback navigation:** Small Back and Home icons sit in the upper-left corner, separate from the bottom HUD capsule. Back retains its existing library navigation; Home retains its existing Home navigation. Secondary playback windows continue to hide both controls.
+          - **Playback-aware HUD auto-hide:** Controls hide after 1 second of pointer inactivity while playing and 10 seconds while paused.
 
           ## Verification
-          - Full automated test suite and installer checks passed.
-          - Windows x64 Debug and Release builds passed.
-          - The published installer was verified against its SHA-256 checksum.
+          - Windows x64 Debug and Release builds, the full automated test suite, and installer packaging checks passed in the successful CI run for commit $RELEASE_SHA.
+          - The installer was generated by that exact CI run and verified against its SHA-256 checksum.
+          - Native Windows visual verification of the final navigation-icon relocation was not performed.
 
           ## Installer integrity (SHA-256)
-          
-          \`\`\`
-          $actual  River-Setup-x64.exe
-          \`\`\`
+          - Size: $INSTALLER_SIZE bytes
+          - SHA-256: $INSTALLER_SHA  River-Setup-x64.exe
           EOF
           )"
-          gh release create v1.6.0 \
+          gh release create v1.7.0 \
             release-assets/River-Setup-x64.exe \
             release-assets/River-Setup-x64.exe.sha256 \
             --repo "$GITHUB_REPOSITORY" \
             --target "$RELEASE_SHA" \
-            --title 'River v1.6.0' \
+            --title 'River v1.7.0' \
             --notes "$notes" \
             --latest
 
-      - name: Verify release tag, stable status, canonical assets, and tested commit
+      - name: Verify Stable release discovery and unchanged historical releases
         if: steps.guard.outputs.skip == 'false'
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          INSTALLER_SHA: ${{ steps.verify.outputs.sha256 }}
+          CHECKSUM_SHA: ${{ steps.verify.outputs.checksum_sha256 }}
+          INSTALLER_SIZE: ${{ steps.verify.outputs.size }}
+          CHECKSUM_SIZE: ${{ steps.verify.outputs.checksum_size }}
         shell: bash
         run: |
           set -euo pipefail
-          release="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v1.6.0")"
-          jq -e '
-            .tag_name == "v1.6.0" and
-            .name == "River v1.6.0" and
-            .draft == false and
-            .prerelease == false and
-            ([.assets[].name] | sort) == ["River-Setup-x64.exe", "River-Setup-x64.exe.sha256"]
-          ' <<< "$release" >/dev/null
+          release="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v1.7.0")"
+          base_url="https://github.com/$GITHUB_REPOSITORY/releases/download/v1.7.0"
+          jq -e \
+            --arg sha "$RELEASE_SHA" \
+            --arg installer_sha "sha256:$INSTALLER_SHA" \
+            --arg checksum_sha "sha256:$CHECKSUM_SHA" \
+            --arg base_url "$base_url" \
+            --argjson installer_size "$INSTALLER_SIZE" \
+            --argjson checksum_size "$CHECKSUM_SIZE" '
+              .tag_name == "v1.7.0" and
+              .name == "River v1.7.0" and
+              .target_commitish == $sha and
+              .draft == false and
+              .prerelease == false and
+              ([.assets[].name] | sort) == ["River-Setup-x64.exe", "River-Setup-x64.exe.sha256"] and
+              ([.assets[] | select(.name == "River-Setup-x64.exe")][0] |
+                .size == $installer_size and
+                .digest == $installer_sha and
+                .browser_download_url == ($base_url + "/River-Setup-x64.exe")) and
+              ([.assets[] | select(.name == "River-Setup-x64.exe.sha256")][0] |
+                .size == $checksum_size and
+                .digest == $checksum_sha and
+                .browser_download_url == ($base_url + "/River-Setup-x64.exe.sha256"))
+            ' <<< "$release" >/dev/null
 
-          ref="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v1.6.0")"
+          ref="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v1.7.0")"
           object_type="$(jq -r '.object.type' <<< "$ref")"
           object_sha="$(jq -r '.object.sha' <<< "$ref")"
           while [[ "$object_type" == 'tag' ]]; do
@@ -148,8 +241,47 @@ jobs:
             object_sha="$(jq -r '.object.sha' <<< "$tag_object")"
           done
           if [[ "$object_type" != 'commit' || "$object_sha" != "$RELEASE_SHA" ]]; then
-            echo "Release tag resolved to $object_type $object_sha, not the tested commit $RELEASE_SHA." >&2
+            echo "Release tag resolved to $object_type $object_sha, not tested commit $RELEASE_SHA." >&2
             exit 1
           fi
 
-          echo "Verified stable v1.6.0 at $RELEASE_SHA with canonical installer assets and a matching SHA-256 checksum." >> "$GITHUB_STEP_SUMMARY"
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest")"
+          jq -e '
+            .tag_name == "v1.7.0" and
+            .name == "River v1.7.0" and
+            .draft == false and
+            .prerelease == false
+          ' <<< "$latest" >/dev/null
+
+          all_releases="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100")"
+          jq '
+            map({
+              id, tag_name, name, target_commitish, draft, prerelease,
+              created_at, updated_at, published_at, body,
+              assets: ([.assets[]? | {id, name, size, digest, browser_download_url, created_at, updated_at}] | sort_by(.name))
+            }) | sort_by(.id)
+          ' <<< "$all_releases" > "$RUNNER_TEMP/releases-after.json"
+          before_count="$(jq 'length' "$RUNNER_TEMP/preexisting-releases.json")"
+          after_count="$(jq 'length' "$RUNNER_TEMP/releases-after.json")"
+          if (( after_count != before_count + 1 )); then
+            echo "Expected exactly one additive release; found $before_count before and $after_count after." >&2
+            exit 1
+          fi
+          jq --slurpfile before "$RUNNER_TEMP/preexisting-releases.json" '
+            ($before[0] | map(.id)) as $old_ids |
+            map(select(.id as $id | ($old_ids | index($id)) != null))
+          ' "$RUNNER_TEMP/releases-after.json" > "$RUNNER_TEMP/previous-releases-after.json"
+          if ! cmp -s "$RUNNER_TEMP/preexisting-releases.json" "$RUNNER_TEMP/previous-releases-after.json"; then
+            echo 'One or more pre-existing GitHub releases changed during publication.' >&2
+            diff -u "$RUNNER_TEMP/preexisting-releases.json" "$RUNNER_TEMP/previous-releases-after.json" || true
+            exit 1
+          fi
+
+          {
+            echo "Verified Stable v1.7.0 at tested commit $RELEASE_SHA."
+            echo "Canonical installer size: $INSTALLER_SIZE bytes."
+            echo "Installer SHA-256: $INSTALLER_SHA."
+            echo 'GitHub latest-release discovery now resolves to non-prerelease v1.7.0; the updater Stable classifier accepts its stable SemVer tag.'
+            echo 'v1.6.0, v1.7.0-beta.1, v1.7.0-beta.2, and all other existing releases remain unchanged.'
+            echo 'Native Windows visual verification of the final Back/Home icon relocation was not performed.'
+          } >> "$GITHUB_STEP_SUMMARY"

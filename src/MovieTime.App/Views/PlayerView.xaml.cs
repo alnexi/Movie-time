@@ -304,7 +304,7 @@ public sealed partial class PlayerView : UserControl
 
     private void ApplyHudAppearance(PlayerHudAppearance appearance)
     {
-        if (BackButtonBorder == null || HomeButtonBorder == null || PlayPauseSurfaceBorder == null || VolumeControlBorder == null)
+        if (PlayPauseSurfaceBorder == null || VolumeControlBorder == null)
         {
             return;
         }
@@ -321,7 +321,7 @@ public sealed partial class PlayerView : UserControl
 
             foreach (var pill in new[]
             {
-                BackButtonBorder, HomeButtonBorder, VolumeControlBorder, SpeedControlBorder,
+                VolumeControlBorder, SpeedControlBorder,
                 InfoButtonBorder, InSightButtonBorder, ContinueWatchingButtonBorder, HudAppearanceButtonBorder,
                 PreviousPlaylistBorder, SeekBackwardBorder, SeekForwardBorder, NextPlaylistBorder,
                 SubtitleButtonBorder, AudioButtonBorder, FullscreenButtonBorder
@@ -357,7 +357,7 @@ public sealed partial class PlayerView : UserControl
 
             foreach (var pill in new[]
             {
-                BackButtonBorder, HomeButtonBorder, VolumeControlBorder, SpeedControlBorder,
+                VolumeControlBorder, SpeedControlBorder,
                 InfoButtonBorder, InSightButtonBorder, ContinueWatchingButtonBorder, HudAppearanceButtonBorder
             })
             {
@@ -518,8 +518,6 @@ public sealed partial class PlayerView : UserControl
         _isSecondaryWindow = true;
         BackButton.Visibility = Visibility.Collapsed;
         HomeButton.Visibility = Visibility.Collapsed;
-        MinimalBackButton.Visibility = Visibility.Collapsed;
-        MinimalHomeButton.Visibility = Visibility.Collapsed;
     }
 
     /// <summary>

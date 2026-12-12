@@ -518,6 +518,48 @@ public sealed class PlayerHudStyleTests : IDisposable
     }
 
     [Fact]
+    public void PlaybackNavigationIcons_AreStandaloneAtTopLeftAndPreserveVisibilityRules()
+    {
+        var xaml = File.ReadAllText(FindRepositoryFile("src/MovieTime.App/Views/PlayerView.xaml"));
+        int minimalHudStart = xaml.IndexOf("<Grid x:Name=\"MinimalHudRoot\"", StringComparison.Ordinal);
+        int navigationStart = xaml.IndexOf("<StackPanel x:Name=\"PlaybackNavigationButtons\"", StringComparison.Ordinal);
+        int feedbackSectionStart = xaml.IndexOf("<!-- ================= 5.5 BOTTOM-RIGHT", StringComparison.Ordinal);
+
+        Assert.True(minimalHudStart >= 0, "The Minimal HUD must exist.");
+        Assert.True(navigationStart > minimalHudStart, "Navigation must be outside and after the bottom HUD root.");
+        Assert.True(feedbackSectionStart > navigationStart, "Navigation must remain a separate top-level overlay.");
+
+        var navigation = xaml.Substring(navigationStart, feedbackSectionStart - navigationStart);
+        Assert.Contains("HorizontalAlignment=\"Left\"", navigation);
+        Assert.Contains("VerticalAlignment=\"Top\"", navigation);
+        Assert.Contains("Visibility=\"{x:Bind ViewModel.IsControlsVisible, Mode=OneWay}\"", navigation);
+        Assert.Contains("Width=\"32\" Height=\"32\"", navigation);
+        Assert.DoesNotContain("<Border", navigation);
+        Assert.DoesNotContain("<TextBlock", navigation);
+        Assert.Contains("Command=\"{x:Bind ViewModel.BackCommand, Mode=OneWay}\"", navigation);
+        Assert.Contains("Command=\"{x:Bind ViewModel.NavigateHomeCommand, Mode=OneWay}\"", navigation);
+        Assert.Contains("FontSize=\"15\"", navigation);
+        Assert.DoesNotContain("BackButtonBorder", navigation);
+        Assert.DoesNotContain("HomeButtonBorder", navigation);
+
+        var minimalHud = xaml.Substring(minimalHudStart, navigationStart - minimalHudStart);
+        Assert.DoesNotContain("MinimalBackButton", minimalHud);
+        Assert.DoesNotContain("MinimalHomeButton", minimalHud);
+        Assert.DoesNotContain("ViewModel.BackCommand", minimalHud);
+        Assert.DoesNotContain("ViewModel.NavigateHomeCommand", minimalHud);
+
+        var codeBehind = File.ReadAllText(FindRepositoryFile("src/MovieTime.App/Views/PlayerView.xaml.cs"));
+        int secondaryLayoutStart = codeBehind.IndexOf("public void UseSecondaryWindowLayout()", StringComparison.Ordinal);
+        Assert.True(secondaryLayoutStart >= 0, "The secondary-window layout rule must remain in place.");
+        int secondaryLayoutEnd = codeBehind.IndexOf("    /// <summary>", secondaryLayoutStart, StringComparison.Ordinal);
+        Assert.True(secondaryLayoutEnd > secondaryLayoutStart, "The secondary-window layout method must be bounded.");
+        var secondaryLayout = codeBehind.Substring(secondaryLayoutStart, secondaryLayoutEnd - secondaryLayoutStart);
+        Assert.Contains("BackButton.Visibility = Visibility.Collapsed;", secondaryLayout);
+        Assert.Contains("HomeButton.Visibility = Visibility.Collapsed;", secondaryLayout);
+        Assert.DoesNotContain("Close(", secondaryLayout);
+    }
+
+    [Fact]
     public void RecommendedSettingsLabel_IsOnTheFiftyPercentOption()
     {
         var xaml = File.ReadAllText(FindRepositoryFile("src/MovieTime.App/Views/SettingsView.xaml"));
