@@ -673,8 +673,8 @@
                                 Spacing="8"
                                 HorizontalAlignment="Center"
                                 VerticalAlignment="Center">
-                        <!-- Retain the capsule's established width and control positions after relocating its navigation icons. -->
-                        <Rectangle Width="75" Height="18" Fill="Transparent" VerticalAlignment="Center" IsHitTestVisible="False" />
+                        <!-- Split the original 75-DIP spacer so the transport group moves left without shifting later controls. -->
+                        <Rectangle Width="35" Height="18" Fill="Transparent" VerticalAlignment="Center" IsHitTestVisible="False" />
 
                         <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                             <Button Command="{x:Bind ViewModel.SeekBackwardCommand, Mode=OneWay}"
@@ -709,7 +709,7 @@
                             </Button>
                         </StackPanel>
 
-                        <Rectangle Width="1" Height="18" Fill="#32FFFFFF" VerticalAlignment="Center" />
+                        <Rectangle Width="1" Height="18" Fill="#32FFFFFF" VerticalAlignment="Center" Margin="40,0,0,0" />
 
                         <!-- Volume -->
                         <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">

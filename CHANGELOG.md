@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.7.2] - Unreleased (River — Minimal HUD Alignment)
+
+### Fixed
+- **Minimal HUD Playback Controls**: Shifted the rewind, play/pause, and forward group left inside the existing capsule while preserving its button geometry, spacing, and the positions of the other HUD controls.
+
 ## [1.7.1] - Unreleased (River — Player Refinements)
 
 ### Added

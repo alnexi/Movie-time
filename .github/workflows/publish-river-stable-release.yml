@@ -1,4 +1,4 @@
-name: Publish River v1.7.1 Stable
+name: Publish River v1.7.2 Stable
 
 on:
   workflow_run:
@@ -40,16 +40,16 @@ jobs:
             exit 0
           fi
 
-          if ! grep -Fq 'public const string ApplicationVersion = "1.7.1";' src/MovieTime.Core/AppConstants.cs ||
-             ! grep -Fq '<Version>1.7.1</Version>' src/MovieTime.App/MovieTime.App.csproj; then
+          if ! grep -Fq 'public const string ApplicationVersion = "1.7.2";' src/MovieTime.Core/AppConstants.cs ||
+             ! grep -Fq '<Version>1.7.2</Version>' src/MovieTime.App/MovieTime.App.csproj; then
             echo 'skip=true' >> "$GITHUB_OUTPUT"
-            echo 'Skipping: this commit is not the River v1.7.1 stable release candidate.' >> "$GITHUB_STEP_SUMMARY"
+            echo 'Skipping: this commit is not the River v1.7.2 stable release candidate.' >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
 
-          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/v1.7.1" >/dev/null 2>&1 ||
-             gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v1.7.1" >/dev/null 2>&1; then
-            echo 'v1.7.1 already exists; refusing to replace or mutate a published release.' >&2
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/v1.7.2" >/dev/null 2>&1 ||
+             gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v1.7.2" >/dev/null 2>&1; then
+            echo 'v1.7.2 already exists; refusing to replace or mutate a published release.' >&2
             exit 1
           fi
 
@@ -96,19 +96,23 @@ jobs:
             'v1.7.0' 479338476 'River v1.7.0' '14ac6933d91a0caa28a2b8299f0385fb797cf63e' \
             false 197213017 'b6343f936dcdebdcf32bc611de1e1b738c5291adc8b0b52488a695723493e374' \
             '1de55900af196801bb17051808eca459217304a3dca07d2330390d3567281af1'
+          verify_previous_release \
+            'v1.7.1' 479416538 'River v1.7.1' '90389358d6d0e4527e13fa518f6b34a377094844' \
+            false 197214553 'b0bc0c8bc2c5415582994a66d42e3818237795975f145a08747054c54c33fe4f' \
+            'd10f5406aab28c00067ad8c8ac663eed40da3313cb64ba4b836aabf87a618084'
 
           latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest")"
           jq -e '
-            .id == 479338476 and
-            .tag_name == "v1.7.0" and
-            .name == "River v1.7.0" and
-            .target_commitish == "14ac6933d91a0caa28a2b8299f0385fb797cf63e" and
+            .id == 479416538 and
+            .tag_name == "v1.7.1" and
+            .name == "River v1.7.1" and
+            .target_commitish == "90389358d6d0e4527e13fa518f6b34a377094844" and
             .draft == false and
             .prerelease == false
           ' <<< "$latest" >/dev/null
 
           releases="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100")"
-          jq -e 'all(.[]; .tag_name != "v1.7.1") and length > 0' <<< "$releases" >/dev/null
+          jq -e 'all(.[]; .tag_name != "v1.7.2") and length > 0' <<< "$releases" >/dev/null
           jq '
             map({
               id, tag_name, name, target_commitish, draft, prerelease,
@@ -122,7 +126,7 @@ jobs:
         if: steps.guard.outputs.skip == 'false'
         uses: actions/download-artifact@v4
         with:
-          name: river-1.7.1-installer-x64
+          name: river-1.7.2-installer-x64
           path: release-assets
           repository: ${{ github.repository }}
           run-id: ${{ github.event.workflow_run.id }}
@@ -167,36 +171,34 @@ jobs:
             echo "Refusing to publish: main advanced from tested commit $RELEASE_SHA to $current_main." >&2
             exit 1
           fi
-          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/v1.7.1" >/dev/null 2>&1 ||
-             gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v1.7.1" >/dev/null 2>&1; then
-            echo 'v1.7.1 appeared before publication; refusing to replace it.' >&2
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/v1.7.2" >/dev/null 2>&1 ||
+             gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v1.7.2" >/dev/null 2>&1; then
+            echo 'v1.7.2 appeared before publication; refusing to replace it.' >&2
             exit 1
           fi
 
           notes="$(cat <<EOF
-          # River v1.7.1 — Player Refinements
+          # River v1.7.2 — Minimal HUD Alignment
 
           ## What's New
-          - **Balanced playback navigation icons:** Back and Home are optically centered and balanced while retaining their existing actions. Secondary playback windows continue to hide both controls.
-          - **Next Episode action:** A small bottom-right button appears with 90 seconds or less remaining when the immediate next episode in the library's existing order has an available local file. It remains available while paused and when the HUD auto-hides, plays only after a click, and reuses the current playback window.
-          - Missing next-episode files and repeated clicks are handled safely; automatic episode advancement is not added.
+          - **Minimal HUD transport alignment:** Moved the rewind, play/pause, and forward button group left inside the existing capsule while preserving the button order, actions, dimensions, spacing, styling, capsule geometry, and positions of the following controls.
 
           ## Verification
           - Windows x64 Debug and Release builds, the full automated test suite, and installer packaging checks passed in the successful CI run for commit $RELEASE_SHA.
           - The installer was generated by that exact CI run and verified against its SHA-256 checksum.
-          - Native Windows visual verification of the final Back/Home icon balance and Next Episode button was not performed.
+          - Native Windows visual verification of the Minimal HUD alignment was not performed.
 
           ## Installer integrity (SHA-256)
           - Size: $INSTALLER_SIZE bytes
           - SHA-256: $INSTALLER_SHA  River-Setup-x64.exe
           EOF
           )"
-          gh release create v1.7.1 \
+          gh release create v1.7.2 \
             release-assets/River-Setup-x64.exe \
             release-assets/River-Setup-x64.exe.sha256 \
             --repo "$GITHUB_REPOSITORY" \
             --target "$RELEASE_SHA" \
-            --title 'River v1.7.1' \
+            --title 'River v1.7.2' \
             --notes "$notes" \
             --latest
 
@@ -211,8 +213,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          release="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v1.7.1")"
-          base_url="https://github.com/$GITHUB_REPOSITORY/releases/download/v1.7.1"
+          release="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v1.7.2")"
+          base_url="https://github.com/$GITHUB_REPOSITORY/releases/download/v1.7.2"
           jq -e \
             --arg sha "$RELEASE_SHA" \
             --arg installer_sha "sha256:$INSTALLER_SHA" \
@@ -220,8 +222,8 @@ jobs:
             --arg base_url "$base_url" \
             --argjson installer_size "$INSTALLER_SIZE" \
             --argjson checksum_size "$CHECKSUM_SIZE" '
-              .tag_name == "v1.7.1" and
-              .name == "River v1.7.1" and
+              .tag_name == "v1.7.2" and
+              .name == "River v1.7.2" and
               .target_commitish == $sha and
               .draft == false and
               .prerelease == false and
@@ -236,7 +238,7 @@ jobs:
                 .browser_download_url == ($base_url + "/River-Setup-x64.exe.sha256"))
             ' <<< "$release" >/dev/null
 
-          ref="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v1.7.1")"
+          ref="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v1.7.2")"
           object_type="$(jq -r '.object.type' <<< "$ref")"
           object_sha="$(jq -r '.object.sha' <<< "$ref")"
           while [[ "$object_type" == 'tag' ]]; do
@@ -251,8 +253,8 @@ jobs:
 
           latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest")"
           jq -e '
-            .tag_name == "v1.7.1" and
-            .name == "River v1.7.1" and
+            .tag_name == "v1.7.2" and
+            .name == "River v1.7.2" and
             .draft == false and
             .prerelease == false
           ' <<< "$latest" >/dev/null
@@ -282,10 +284,10 @@ jobs:
           fi
 
           {
-            echo "Verified Stable v1.7.1 at tested commit $RELEASE_SHA."
+            echo "Verified Stable v1.7.2 at tested commit $RELEASE_SHA."
             echo "Canonical installer size: $INSTALLER_SIZE bytes."
             echo "Installer SHA-256: $INSTALLER_SHA."
-            echo 'GitHub latest-release discovery now resolves to non-prerelease v1.7.1; the updater Stable classifier accepts its stable SemVer tag.'
-            echo 'v1.7.0, v1.7.0-beta.1, v1.7.0-beta.2, and all other existing releases remain unchanged.'
-            echo 'Native Windows visual verification of the final Back/Home icon balance and Next Episode button was not performed.'
+            echo 'GitHub latest-release discovery now resolves to non-prerelease v1.7.2; the updater Stable classifier accepts its stable SemVer tag.'
+            echo 'v1.7.1 and all earlier releases remain unchanged.'
+            echo 'Native Windows visual verification of the Minimal HUD alignment was not performed.'
           } >> "$GITHUB_STEP_SUMMARY"
