@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.7.1] - Unreleased (River — Player Refinements)
+
+### Added
+- **Next Episode Playback**: A small bottom-right action appears when a TV episode has 90 seconds or less remaining and an available next episode exists. It follows the library's existing episode ordering, remains available while paused and when the HUD auto-hides, and only starts the next episode after an explicit click in the same playback window.
+
+### Changed
+- **Playback Navigation Icon Balance**: Optically balanced and centered the existing Back and Home glyphs while preserving their actions and keeping them hidden in secondary playback windows.
+
 ## [1.7.0] - 2026-12-12 (River — HUD Finalization)
 
 ### Changed

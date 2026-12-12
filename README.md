@@ -12,7 +12,7 @@
   <a href="https://github.com/alnexi/Movie-time"><img src="https://img.shields.io/badge/Windows-10%20%7C%2011%20(x64)-0078D7?logo=windows" alt="Windows 10 and 11 x64" /></a>
   <a href="https://dotnet.microsoft.com/"><img src="https://img.shields.io/badge/.NET-10.0%20LTS%20(x64)-512BD4?logo=dotnet" alt=".NET 10" /></a>
   <a href="https://learn.microsoft.com/en-us/windows/apps/winui/winui3/"><img src="https://img.shields.io/badge/WinUI%203-Windows%20App%20SDK%201.7-0078D7" alt="WinUI 3" /></a>
-  <a href="https://github.com/alnexi/Movie-time/releases"><img src="https://img.shields.io/badge/Release-v1.7.0-blue" alt="Release v1.7.0" /></a>
+  <a href="https://github.com/alnexi/Movie-time/releases"><img src="https://img.shields.io/badge/Release-v1.7.1-blue" alt="Release v1.7.1" /></a>
   <a href="https://github.com/alnexi/Movie-time"><img src="https://img.shields.io/badge/Automated%20Tests-502%20Passed-brightgreen" alt="502 Tests Passed" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT License" /></a>
 </p>
@@ -48,7 +48,7 @@ Everything in River runs 100% locally. There are no cloud accounts, no subscript
 ### 3. Native Embedded Video Player
 - **LibVLC Engine with Hardware Decoding**: Built directly on native LibVLC 3.0.24 via LibVLCSharp, providing smooth, hardware-accelerated playback for virtually every container and codec (`MKV`, `MP4`, `AVI`, `MOV`, `HEVC/H.265`, `H.264`, `AV1`, `VP9`, `10-bit HDR`).
 - **Single-Window Integration**: Plays seamlessly inside River's main interface—no detached player windows or third-party background executables.
-- **Customizable Player HUD**: Clean, auto-hiding playback controls featuring a draggable timeline scrubber, elapsed/remaining time indicators, media stream information, and switchable **Tinted** (minimal contrast, default) and **Transparent** (classic Liquid Glass) HUD appearances under **Settings → Player**.
+- **Customizable Player HUD**: Clean, auto-hiding playback controls featuring a draggable timeline scrubber, elapsed/remaining time indicators, media stream information, and switchable **Tinted** (minimal contrast, default) and **Transparent** (classic Liquid Glass) HUD appearances under **Settings → Player**. For TV episodes, an explicit **Next Episode** action appears with 90 seconds or less remaining when the next library episode is available.
 - **Comprehensive Audio & Subtitle Control**:
   - Switch between embedded audio streams or attach external audio files (`.mka`, `.aac`, `.mp3`) with `±100ms` sync adjustment.
   - Switch embedded subtitle tracks or load external subtitle files (`.srt`, `.ass`, `.ssa`, `.vtt`, `.sub`).
@@ -190,7 +190,7 @@ Both `River-Setup-x64.exe` and `River-Setup-x64.exe.sha256` are validated and ou
 
 ## Project Status & Limitations
 
-- **Current Version**: `v1.7.0` (Stable Official Release).
+- **Current Version**: `v1.7.1` (Stable release target).
 - **Maintenance**: Actively maintained.
 - **Hardware Platform**: River is built specifically for 64-bit (`x64`) Windows. 32-bit (x86) and ARM64 architectures are not currently supported.
 - **Storage Model**: River is designed exclusively for local and network-attached storage. It intentionally does not provide cloud synchronization or account login.

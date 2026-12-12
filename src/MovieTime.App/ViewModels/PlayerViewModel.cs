@@ -2,6 +2,7 @@ using System;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Input;
 using Microsoft.Extensions.Logging;
@@ -47,6 +48,9 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
     private double _progressRatio;
     private long _positionMs;
     private long _durationMs;
+    private MediaFile? _nextEpisodeMediaFile;
+    private bool _episodePlaybackDurationKnown;
+    private int _isStartingNextEpisode;
     private bool _isPlaying;
     private bool _isMuted;
     private int _volume = 100;
@@ -161,14 +165,34 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
     public long PositionMs
     {
         get => _positionMs;
-        private set => SetProperty(ref _positionMs, value);
+        private set
+        {
+            if (SetProperty(ref _positionMs, value))
+            {
+                OnPropertyChanged(nameof(IsNextEpisodeButtonVisible));
+            }
+        }
     }
 
     public long DurationMs
     {
         get => _durationMs;
-        private set => SetProperty(ref _durationMs, value);
+        private set
+        {
+            if (SetProperty(ref _durationMs, value))
+            {
+                OnPropertyChanged(nameof(IsNextEpisodeButtonVisible));
+            }
+        }
     }
+
+    public bool IsNextEpisodeButtonVisible =>
+        _episodeId > 0 &&
+        _seriesId > 0 &&
+        _nextEpisodeMediaFile != null &&
+        _episodePlaybackDurationKnown &&
+        _durationMs > 0 &&
+        Math.Max(0, _durationMs - _positionMs) <= 90_000;
 
     public bool IsPlaying
     {
@@ -586,6 +610,7 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
     public ICommand SetVolumeCommand { get; }
     public ICommand PlayNextInPlaylistCommand { get; }
     public ICommand PlayPreviousInPlaylistCommand { get; }
+    public ICommand PlayNextEpisodeCommand { get; }
 
     public PlayerViewModel(
         IVlcPlayerService playerService,
@@ -669,6 +694,7 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         SetVolumeCommand = new RelayCommand<int>(SetVolume);
         PlayNextInPlaylistCommand = new RelayCommand(async () => await PlayNextInPlaylistAsync());
         PlayPreviousInPlaylistCommand = new RelayCommand(async () => await PlayPreviousInPlaylistAsync());
+        PlayNextEpisodeCommand = new RelayCommand(async () => await PlayNextEpisodeAsync());
         NavigateHomeCommand = new AsyncRelayCommand(async () =>
         {
             await StopPlaybackAsync().ConfigureAwait(false);
@@ -765,6 +791,10 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         _filePath = targetPath;
         _movieId = movieId ?? 0;
         _episodeId = episodeId ?? 0;
+        _seriesId = 0;
+        _nextEpisodeMediaFile = null;
+        _episodePlaybackDurationKnown = false;
+        OnPropertyChanged(nameof(IsNextEpisodeButtonVisible));
 
         // Restore global persistent subtitle and HUD appearance preferences
         _subtitleSettings = _subtitleSettingsService?.GetSettings() ?? _playerService.CurrentSubtitleSettings ?? _subtitleSettings;
@@ -893,6 +923,7 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
     {
         Movie? movie = null;
         Episode? episode = null;
+        MediaFile? nextEpisodeMediaFile = null;
 
         if (_movieId > 0)
         {
@@ -935,6 +966,7 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         if (episode != null)
         {
             _seriesId = episode.SeriesId;
+            nextEpisodeMediaFile = await FindNextEpisodeMediaFileAsync(episode).ConfigureAwait(false);
             Season? season = _seasonRepository != null ? await _seasonRepository.GetByIdAsync(episode.SeasonId).ConfigureAwait(false) : null;
             Series? series = _seriesRepository != null ? await _seriesRepository.GetByIdAsync(episode.SeriesId).ConfigureAwait(false) : null;
 
@@ -989,6 +1021,8 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
 
             MovieTitle = titleText;
             ContextSubtitle = subtitleText;
+            _nextEpisodeMediaFile = nextEpisodeMediaFile;
+            OnPropertyChanged(nameof(IsNextEpisodeButtonVisible));
 
             if (mediaFile != null)
             {
@@ -1005,6 +1039,60 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
                 }
             }
         });
+    }
+
+    private async Task<MediaFile?> FindNextEpisodeMediaFileAsync(Episode currentEpisode)
+    {
+        if (_episodeRepository == null)
+        {
+            return null;
+        }
+
+        var orderedEpisodes = await _episodeRepository.GetBySeriesIdAsync(currentEpisode.SeriesId).ConfigureAwait(false);
+        int currentIndex = orderedEpisodes.FindIndex(item => item.Id == currentEpisode.Id);
+        if (currentIndex < 0 || currentIndex + 1 >= orderedEpisodes.Count)
+        {
+            return null;
+        }
+
+        var nextEpisode = orderedEpisodes[currentIndex + 1];
+        var mediaFiles = await _mediaFileRepository.GetByEpisodeIdAsync(nextEpisode.Id).ConfigureAwait(false);
+        return mediaFiles.FirstOrDefault(file => !file.IsMissing && File.Exists(file.FilePath));
+    }
+
+    public async Task PlayNextEpisodeAsync()
+    {
+        if (Interlocked.CompareExchange(ref _isStartingNextEpisode, 1, 0) != 0)
+        {
+            return;
+        }
+
+        try
+        {
+            var nextEpisodeMediaFile = _nextEpisodeMediaFile;
+            if (nextEpisodeMediaFile == null)
+            {
+                return;
+            }
+
+            _nextEpisodeMediaFile = null;
+            OnPropertyChanged(nameof(IsNextEpisodeButtonVisible));
+
+            if (nextEpisodeMediaFile.IsMissing || !File.Exists(nextEpisodeMediaFile.FilePath))
+            {
+                return;
+            }
+
+            await InitializeAsync(nextEpisodeMediaFile.FilePath, episodeId: nextEpisodeMediaFile.EpisodeId).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not start the next TV episode.");
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _isStartingNextEpisode, 0);
+        }
     }
 
     public void OnPlayPause()
@@ -1605,6 +1693,8 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         RunOnUi(() =>
         {
             DurationMs = durationMs;
+            _episodePlaybackDurationKnown = durationMs > 0;
+            OnPropertyChanged(nameof(IsNextEpisodeButtonVisible));
             DurationDisplay = FormatTime(durationMs);
             var remaining = Math.Max(0, _durationMs - _positionMs);
             RemainingTimeDisplay = $"-{FormatTime(remaining)}";
