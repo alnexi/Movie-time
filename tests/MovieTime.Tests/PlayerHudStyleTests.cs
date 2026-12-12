@@ -518,6 +518,76 @@ public sealed class PlayerHudStyleTests : IDisposable
     }
 
     [Fact]
+    public void MinimalHud_TransportGroupMovesLeftWithoutChangingItsControlsOrFollowingLayout()
+    {
+        var xaml = File.ReadAllText(FindRepositoryFile("src/MovieTime.App/Views/PlayerView.xaml"));
+        int minimalHudStart = xaml.IndexOf("<Grid x:Name=\"MinimalHudRoot\"", StringComparison.Ordinal);
+        int navigationStart = xaml.IndexOf("<StackPanel x:Name=\"PlaybackNavigationButtons\"", StringComparison.Ordinal);
+
+        Assert.True(minimalHudStart >= 0, "The Minimal HUD must exist.");
+        Assert.True(navigationStart > minimalHudStart, "The Minimal HUD must remain before the standalone navigation overlay.");
+
+        var minimalHud = xaml.Substring(minimalHudStart, navigationStart - minimalHudStart);
+        Assert.Contains("HorizontalAlignment=\"Center\"", minimalHud);
+        Assert.Contains("VerticalAlignment=\"Bottom\"", minimalHud);
+        Assert.Contains("Margin=\"24,0,24,30\"", minimalHud);
+        Assert.Contains("MaxWidth=\"820\"", minimalHud);
+        Assert.Contains("ScaleX=\"{x:Bind ViewModel.HudScale, Mode=OneWay}\"", minimalHud);
+        Assert.Contains("ScaleY=\"{x:Bind ViewModel.HudScale, Mode=OneWay}\"", minimalHud);
+        Assert.Contains("CornerRadius=\"20\"", minimalHud);
+        Assert.Contains("Padding=\"16,6\"", minimalHud);
+
+        int controlsComment = minimalHud.IndexOf("<!-- All controls sit directly on the same capsule surface. -->", StringComparison.Ordinal);
+        int transportStart = minimalHud.IndexOf("<StackPanel Orientation=\"Horizontal\" Spacing=\"6\" VerticalAlignment=\"Center\">", StringComparison.Ordinal);
+        Assert.True(controlsComment >= 0, "The single-row Minimal HUD controls must remain on the capsule surface.");
+        Assert.True(transportStart > controlsComment, "The transport buttons must remain grouped in the Minimal HUD controls row.");
+        int transportEnd = minimalHud.IndexOf("</StackPanel>", transportStart, StringComparison.Ordinal);
+        Assert.True(transportEnd > transportStart, "The transport group must remain a bounded horizontal stack.");
+        var transport = minimalHud.Substring(transportStart, transportEnd - transportStart);
+
+        int ButtonStart(string command) => transport.IndexOf(
+            "<Button Command=\"{x:Bind ViewModel." + command + ", Mode=OneWay}\"",
+            StringComparison.Ordinal);
+        string GetButton(string command)
+        {
+            int start = ButtonStart(command);
+            Assert.True(start >= 0, $"The {command} transport button must exist.");
+            int end = transport.IndexOf("</Button>", start, StringComparison.Ordinal);
+            Assert.True(end > start, $"The {command} transport button must be complete.");
+            return transport.Substring(start, end + "</Button>".Length - start);
+        }
+
+        int rewindIndex = ButtonStart("SeekBackwardCommand");
+        int playPauseIndex = ButtonStart("PlayPauseCommand");
+        int forwardIndex = ButtonStart("SeekForwardCommand");
+        Assert.True(rewindIndex >= 0 && rewindIndex < playPauseIndex && playPauseIndex < forwardIndex,
+            "Transport order must remain rewind, play/pause, then forward.");
+        Assert.Equal(3, CountOccurrences(transport, "<Button "));
+
+        var rewind = GetButton("SeekBackwardCommand");
+        Assert.Contains("Width=\"30\" Height=\"30\" CornerRadius=\"15\"", rewind);
+        Assert.Contains("Glyph=\"&#xEE35;\" FontSize=\"14\"", rewind);
+        Assert.Contains("<ScaleTransform ScaleX=\"-1\" />", rewind);
+
+        var playPause = GetButton("PlayPauseCommand");
+        Assert.Contains("Width=\"36\" Height=\"36\" CornerRadius=\"18\"", playPause);
+        Assert.Contains("Glyph=\"{x:Bind ViewModel.PlayPauseGlyph, Mode=OneWay}\"", playPause);
+        Assert.Contains("FontSize=\"18\"", playPause);
+
+        var forward = GetButton("SeekForwardCommand");
+        Assert.Contains("Width=\"30\" Height=\"30\" CornerRadius=\"15\"", forward);
+        Assert.Contains("Glyph=\"&#xEE35;\" FontSize=\"14\"", forward);
+        Assert.DoesNotContain("ScaleTransform", forward);
+
+        Assert.Contains("<Rectangle Width=\"35\" Height=\"18\" Fill=\"Transparent\"", minimalHud);
+        Assert.Contains("<Rectangle Width=\"1\" Height=\"18\" Fill=\"#32FFFFFF\" VerticalAlignment=\"Center\" Margin=\"40,0,0,0\" />", minimalHud);
+        Assert.Contains("Width=\"62\" Height=\"26\"", minimalHud);
+        Assert.Contains("Width=\"30\" VerticalAlignment=\"Center\"", minimalHud);
+        Assert.Contains("Width=\"32\"\n                                        TextAlignment=\"Center\"", minimalHud);
+        Assert.Contains("Width=\"28\" Height=\"28\" CornerRadius=\"14\"", minimalHud);
+    }
+
+    [Fact]
     public void PlaybackNavigationIcons_AreStandaloneAtTopLeftAndPreserveVisibilityRules()
     {
         var xaml = File.ReadAllText(FindRepositoryFile("src/MovieTime.App/Views/PlayerView.xaml"));
