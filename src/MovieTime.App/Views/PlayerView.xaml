@@ -174,54 +174,6 @@
         <Grid x:Name="ClassicHudRoot"
               Visibility="{x:Bind ViewModel.IsClassicHudVisible, Mode=OneWay}">
 
-        <!-- ================= 3. TOP-LEFT FLOATING NAVIGATION BUTTONS ================= -->
-        <StackPanel Orientation="Horizontal"
-                    Spacing="12"
-                    HorizontalAlignment="Left"
-                    VerticalAlignment="Top"
-                    Margin="48,36,0,0"
-                    PointerEntered="OnHudPointerEntered"
-                    PointerExited="OnHudPointerExited"
-                    Visibility="{x:Bind ViewModel.IsControlsVisible, Mode=OneWay}">
-            <Button x:Name="BackButton"
-                    Command="{x:Bind ViewModel.BackCommand, Mode=OneWay}"
-                    Style="{StaticResource HudActionButtonStyle}"
-                    CornerRadius="18"
-                    ToolTipService.ToolTip="Back to Library"
-                    AutomationProperties.Name="Back">
-                <Border x:Name="BackButtonBorder"
-                        Background="{StaticResource LiquidGlassSurfaceBrush}"
-                        BorderBrush="{StaticResource LiquidGlassBorderBrush}"
-                        BorderThickness="1"
-                        CornerRadius="18"
-                        Padding="14,8,18,8">
-                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                        <FontIcon Glyph="&#xE72B;" FontSize="11" Foreground="#FFFFFF" />
-                        <TextBlock Text="Back" FontSize="13" FontWeight="SemiBold" Foreground="#FFFFFF" />
-                    </StackPanel>
-                </Border>
-            </Button>
-
-            <Button x:Name="HomeButton"
-                    Command="{x:Bind ViewModel.NavigateHomeCommand, Mode=OneWay}"
-                    Style="{StaticResource HudActionButtonStyle}"
-                    CornerRadius="18"
-                    ToolTipService.ToolTip="Navigate Home (H)"
-                    AutomationProperties.Name="Home">
-                <Border x:Name="HomeButtonBorder"
-                        Background="{StaticResource LiquidGlassSurfaceBrush}"
-                        BorderBrush="{StaticResource LiquidGlassBorderBrush}"
-                        BorderThickness="1"
-                        CornerRadius="18"
-                        Padding="14,8,18,8">
-                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                        <FontIcon Glyph="&#xE80F;" FontSize="11" Foreground="#FFFFFF" />
-                        <TextBlock Text="Home" FontSize="13" FontWeight="SemiBold" Foreground="#FFFFFF" />
-                    </StackPanel>
-                </Border>
-            </Button>
-        </StackPanel>
-
         <!-- ================= 4. CENTER TRANSPORT CONTROLS ================= -->
         <Grid HorizontalAlignment="Center"
               VerticalAlignment="Center"
@@ -721,26 +673,8 @@
                                 Spacing="8"
                                 HorizontalAlignment="Center"
                                 VerticalAlignment="Center">
-                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                            <Button x:Name="MinimalBackButton"
-                                    Command="{x:Bind ViewModel.BackCommand, Mode=OneWay}"
-                                    Style="{StaticResource HudActionButtonStyle}"
-                                    Width="30" Height="30" CornerRadius="15"
-                                    ToolTipService.ToolTip="Back to Library"
-                                    AutomationProperties.Name="Back">
-                                <FontIcon Glyph="&#xE72B;" FontSize="13" Foreground="#FFFFFF" />
-                            </Button>
-                            <Button x:Name="MinimalHomeButton"
-                                    Command="{x:Bind ViewModel.NavigateHomeCommand, Mode=OneWay}"
-                                    Style="{StaticResource HudActionButtonStyle}"
-                                    Width="30" Height="30" CornerRadius="15"
-                                    ToolTipService.ToolTip="Navigate Home (H)"
-                                    AutomationProperties.Name="Home">
-                                <FontIcon Glyph="&#xE80F;" FontSize="13" Foreground="#FFFFFF" />
-                            </Button>
-                        </StackPanel>
-
-                        <Rectangle Width="1" Height="18" Fill="#32FFFFFF" VerticalAlignment="Center" />
+                        <!-- Retain the capsule's established width and control positions after relocating its navigation icons. -->
+                        <Rectangle Width="75" Height="18" Fill="Transparent" VerticalAlignment="Center" IsHitTestVisible="False" />
 
                         <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                             <Button Command="{x:Bind ViewModel.SeekBackwardCommand, Mode=OneWay}"
@@ -887,6 +821,34 @@
                 </Grid>
             </Border>
         </Grid>
+
+        <!-- ================= TOP-LEFT STANDALONE PLAYBACK NAVIGATION ICONS ================= -->
+        <StackPanel x:Name="PlaybackNavigationButtons"
+                    Orientation="Horizontal"
+                    Spacing="8"
+                    HorizontalAlignment="Left"
+                    VerticalAlignment="Top"
+                    Margin="24,24,0,0"
+                    PointerEntered="OnHudPointerEntered"
+                    PointerExited="OnHudPointerExited"
+                    Visibility="{x:Bind ViewModel.IsControlsVisible, Mode=OneWay}">
+            <Button x:Name="BackButton"
+                    Command="{x:Bind ViewModel.BackCommand, Mode=OneWay}"
+                    Style="{StaticResource HudActionButtonStyle}"
+                    Width="32" Height="32" CornerRadius="16"
+                    ToolTipService.ToolTip="Back to Library"
+                    AutomationProperties.Name="Back">
+                <FontIcon Glyph="&#xE72B;" FontSize="15" Foreground="#DFFFFFFF" />
+            </Button>
+            <Button x:Name="HomeButton"
+                    Command="{x:Bind ViewModel.NavigateHomeCommand, Mode=OneWay}"
+                    Style="{StaticResource HudActionButtonStyle}"
+                    Width="32" Height="32" CornerRadius="16"
+                    ToolTipService.ToolTip="Navigate Home (H)"
+                    AutomationProperties.Name="Home">
+                <FontIcon Glyph="&#xE80F;" FontSize="15" Foreground="#DFFFFFFF" />
+            </Button>
+        </StackPanel>
 
         <!-- ================= 5.5 BOTTOM-RIGHT TEMPORARY FEEDBACK CAPSULES (Speed & Volume when Controls Hidden) ================= -->
         <StackPanel HorizontalAlignment="Right"
