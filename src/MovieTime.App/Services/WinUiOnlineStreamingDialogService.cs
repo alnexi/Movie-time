@@ -18,7 +18,7 @@ public sealed class WinUiOnlineStreamingDialogService : IOnlineStreamingDialogSe
             SuggestedStartLocation = PickerLocationId.Downloads,
             SuggestedFileName = suggestedFileName
         };
-        var safeExtension = extension.StartsWith('.', StringComparison.Ordinal) ? extension : "." + extension;
+        var safeExtension = extension.StartsWith(".", StringComparison.Ordinal) ? extension : "." + extension;
         var videoExtensions = new[]
         {
             safeExtension, ".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v", ".mpg", ".mpeg",

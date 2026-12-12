@@ -163,7 +163,7 @@ public sealed class OnlineMediaService : IOnlineMediaService, IDisposable
             return false;
         }
 
-        var normalized = extension.StartsWith('.', StringComparison.Ordinal) ? extension : "." + extension;
+        var normalized = extension.StartsWith(".", StringComparison.Ordinal) ? extension : "." + extension;
         return DirectMediaExtensions.Contains(normalized) && !ManifestExtensions.Contains(normalized);
     }
 
