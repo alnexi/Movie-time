@@ -10,6 +10,7 @@ using MovieTime.Core.Database.Repositories;
 using MovieTime.Core.Entities;
 using MovieTime.Core.Playback;
 using MovieTime.Core.Services;
+using MovieTime.Core.Streaming;
 using Xunit;
 
 namespace MovieTime.Tests;
@@ -101,6 +102,43 @@ public sealed class PlayerViewModelTests : IDisposable
         Assert.True(vm.HasError);
         Assert.NotNull(vm.ErrorMessage);
         Assert.Contains("could not be found", vm.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task InitializeOnlineAsync_LeavesOnlinePlaybackOutsideLocalLibraryAndProgress()
+    {
+        var localMedia = new MediaFile
+        {
+            FilePath = Path.Combine(_tempDir, "local-library-movie.mp4"),
+            FileName = "local-library-movie.mp4",
+            FileExtension = ".mp4"
+        };
+        await _mediaFileRepository.InsertAsync(localMedia);
+        await _progressRepository.SaveProgressAsync(
+            localMedia.Id,
+            movieId: null,
+            positionTicks: 15_000,
+            durationTicks: 120_000,
+            isFinished: false);
+        var progressBefore = await _progressRepository.GetByMediaFileIdAsync(localMedia.Id);
+
+        using var vm = CreateViewModel();
+        var source = OnlineMediaSource.Direct(new Uri("https://cdn.example/live/movie"));
+        await vm.InitializeOnlineAsync(source);
+        _fakePlayer.SimulateDurationChanged(300_000);
+        _fakePlayer.SimulatePositionChanged(90_000, 0.3f);
+        await vm.StopPlaybackAsync();
+
+        var progressAfter = await _progressRepository.GetByMediaFileIdAsync(localMedia.Id);
+        Assert.True(vm.IsOnlinePlayback);
+        Assert.Equal(0, vm.MediaFileId);
+        Assert.Equal(source.PlaybackUrl, vm.FilePath);
+        Assert.Equal(source.PlaybackUrl, _fakePlayer.LastOpenedFile);
+        Assert.NotNull(progressBefore);
+        Assert.NotNull(progressAfter);
+        Assert.Equal(progressBefore.PositionTicks, progressAfter.PositionTicks);
+        Assert.Equal(progressBefore.DurationTicks, progressAfter.DurationTicks);
+        Assert.Equal(progressBefore.PlayCount, progressAfter.PlayCount);
     }
 
     [Fact]

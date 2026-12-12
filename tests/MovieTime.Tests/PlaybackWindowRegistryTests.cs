@@ -34,6 +34,24 @@ public sealed class PlaybackWindowRegistryTests
     }
 
     [Fact]
+    public void TryGet_UsesCaseSensitiveOnlineUrlPathAndQuery()
+    {
+        var registry = new PlaybackWindowRegistry<object>();
+        var firstWindow = new object();
+        var differentPathCase = new object();
+        var differentQueryCase = new object();
+
+        Assert.True(registry.TryAdd("https://example.test/Video/Stream?token=AbC", firstWindow));
+        Assert.True(registry.TryGet("https://EXAMPLE.test/Video/Stream?token=AbC", out var found));
+        Assert.Same(firstWindow, found);
+        Assert.False(registry.TryGet("https://example.test/video/Stream?token=AbC", out _));
+        Assert.False(registry.TryGet("https://example.test/Video/Stream?token=abc", out _));
+        Assert.True(registry.TryAdd("https://example.test/video/Stream?token=AbC", differentPathCase));
+        Assert.True(registry.TryAdd("https://example.test/Video/Stream?token=abc", differentQueryCase));
+        Assert.Equal(3, registry.Count);
+    }
+
+    [Fact]
     public void Remove_RequiresTheRegisteredWindowInstance()
     {
         var registry = new PlaybackWindowRegistry<object>();

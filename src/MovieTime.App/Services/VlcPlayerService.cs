@@ -585,7 +585,26 @@ public sealed class VlcPlayerService : IVlcPlayerService
         VolumeChanged?.Invoke(_volume, _isMuted);
     }
 
-    public async Task<bool> OpenMediaAsync(string filePath, long startPositionMs = 0)
+    public Task<bool> OpenMediaAsync(string filePath, long startPositionMs = 0) =>
+        OpenMediaCoreAsync(filePath, startPositionMs, httpHeaders: null, isOnline: false);
+
+    public Task<bool> OpenOnlineMediaAsync(Uri playbackUri, IReadOnlyDictionary<string, string> httpHeaders)
+    {
+        if (playbackUri == null || !playbackUri.IsAbsoluteUri ||
+            (playbackUri.Scheme != Uri.UriSchemeHttp && playbackUri.Scheme != Uri.UriSchemeHttps) ||
+            !string.IsNullOrEmpty(playbackUri.UserInfo))
+        {
+            return Task.FromResult(false);
+        }
+
+        return OpenMediaCoreAsync(playbackUri.AbsoluteUri, 0, httpHeaders, isOnline: true);
+    }
+
+    private async Task<bool> OpenMediaCoreAsync(
+        string filePath,
+        long startPositionMs,
+        IReadOnlyDictionary<string, string>? httpHeaders,
+        bool isOnline)
     {
         if (_isDisposed)
         {
@@ -612,7 +631,7 @@ public sealed class VlcPlayerService : IVlcPlayerService
         {
             var execResult = await _coordinator.ExecuteOpenAsync(async ct =>
             {
-                if (!File.Exists(filePath))
+                if (!isOnline && !File.Exists(filePath))
                 {
                     _logger.LogWarning("[Playback] Requested media file does not exist on disk: {Path}", filePath);
                     State = PlayerState.Error;
@@ -644,7 +663,7 @@ public sealed class VlcPlayerService : IVlcPlayerService
                     initResult.HasSwapChain);
 
                 ct.ThrowIfCancellationRequested();
-                return OpenAndStartOnSession(initResult.Engine, filePath, startPositionMs, requestSw);
+                return OpenAndStartOnSession(initResult.Engine, filePath, startPositionMs, requestSw, isOnline, httpHeaders);
             }).ConfigureAwait(false);
 
             if (execResult.WasCanceled)
@@ -671,7 +690,9 @@ public sealed class VlcPlayerService : IVlcPlayerService
         NativeVlcSession session,
         string filePath,
         long startPositionMs,
-        Stopwatch requestSw)
+        Stopwatch requestSw,
+        bool isOnline,
+        IReadOnlyDictionary<string, string>? httpHeaders)
     {
         lock (_seekLock)
         {
@@ -691,7 +712,29 @@ public sealed class VlcPlayerService : IVlcPlayerService
             _logger.LogDebug("[Playback] Stopped previous media in {ElapsedMs}ms before opening new media.", stopSw.ElapsedMilliseconds);
         }
 
-        var media = new Media(session.LibVlc, filePath, FromType.FromPath);
+        var media = new Media(session.LibVlc, filePath, isOnline ? FromType.FromLocation : FromType.FromPath);
+        if (isOnline && httpHeaders != null)
+        {
+            foreach (var header in httpHeaders)
+            {
+                if (string.IsNullOrWhiteSpace(header.Value) || header.Value.Length > 4096 ||
+                    header.Value.Contains('\r') || header.Value.Contains('\n') || header.Value.Contains('\0'))
+                {
+                    continue;
+                }
+
+                if (header.Key.Equals("User-Agent", StringComparison.OrdinalIgnoreCase))
+                {
+                    media.AddOption($":http-user-agent={header.Value}");
+                }
+                else if (header.Key.Equals("Referer", StringComparison.OrdinalIgnoreCase) ||
+                         header.Key.Equals("Referrer", StringComparison.OrdinalIgnoreCase))
+                {
+                    media.AddOption($":http-referrer={header.Value}");
+                }
+            }
+        }
+
         if (startPositionMs > 1000)
         {
             var startSec = startPositionMs / 1000.0;
@@ -1130,7 +1173,7 @@ public sealed class VlcPlayerService : IVlcPlayerService
                     var initResult = await EnsureInitializedWithSwapChainAsync(ct, forceRecreate: true).ConfigureAwait(false);
                     var session = initResult.Engine;
                     var reopenSw = Stopwatch.StartNew();
-                    var opened = OpenAndStartOnSession(session, currentFile, pos, reopenSw);
+                    var opened = OpenAndStartOnSession(session, currentFile, pos, reopenSw, isOnline: false, httpHeaders: null);
 
                     if (opened)
                     {

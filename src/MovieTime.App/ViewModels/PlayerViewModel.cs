@@ -12,6 +12,7 @@ using MovieTime.Core.Database.Repositories;
 using MovieTime.Core.Entities;
 using MovieTime.Core.Playback;
 using MovieTime.Core.Services;
+using MovieTime.Core.Streaming;
 using MovieTime.Core.Theme;
 
 namespace MovieTime.App.ViewModels;
@@ -83,6 +84,7 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
     private readonly bool _canOverrideHudAppearance;
     private PlayerHudAppearance? _hudAppearanceOverride;
     private bool _hasError;
+    private bool _isOnlinePlayback;
     private string? _errorMessage;
     private bool _isDraggingSlider;
     private bool _isUpdatingFromPlayer;
@@ -116,6 +118,7 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
     public int MovieId => _movieId;
     public int EpisodeId => _episodeId;
     public int MediaFileId => _mediaFileId;
+    public bool IsOnlinePlayback => _isOnlinePlayback;
     public string FilePath => _filePath;
 
     public string MovieTitle
@@ -789,6 +792,8 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         var sessionCt = sessionCts.Token;
         var targetPath = filePath ?? string.Empty;
         _filePath = targetPath;
+        _isOnlinePlayback = false;
+        OnPropertyChanged(nameof(IsOnlinePlayback));
         _movieId = movieId ?? 0;
         _episodeId = episodeId ?? 0;
         _seriesId = 0;
@@ -912,6 +917,133 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         catch (OperationCanceledException)
         {
             _logger.LogInformation("Playback initialization superseded or stopped before opening media for '{Path}'.", targetPath);
+        }
+        finally
+        {
+            ReleasePlaybackSessionCts(sessionId, sessionCts);
+        }
+    }
+
+    public async Task InitializeOnlineAsync(OnlineMediaSource source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        var (sessionId, sessionCts) = BeginPlaybackSession();
+        var sessionCt = sessionCts.Token;
+        _filePath = source.PlaybackUrl;
+        _isOnlinePlayback = true;
+        _movieId = 0;
+        _episodeId = 0;
+        _seriesId = 0;
+        _mediaFileId = 0;
+        _nextEpisodeMediaFile = null;
+        _episodePlaybackDurationKnown = false;
+        _playlistQueue.Clear();
+        _playlistIndex = -1;
+        OnPropertyChanged(nameof(FilePath));
+        OnPropertyChanged(nameof(IsOnlinePlayback));
+        OnPropertyChanged(nameof(MediaFileId));
+        OnPropertyChanged(nameof(HasPlaylistQueue));
+        OnPropertyChanged(nameof(HasNextInPlaylist));
+        OnPropertyChanged(nameof(HasPreviousInPlaylist));
+        OnPropertyChanged(nameof(IsNextEpisodeButtonVisible));
+
+        _subtitleSettings = _subtitleSettingsService?.GetSettings() ?? _playerService.CurrentSubtitleSettings ?? _subtitleSettings;
+        var initialHudAppearance = PlayerHudAppearanceHelper.Sanitize(
+            _themeSettingsService?.CurrentSettings.PlayerHudAppearance ?? PlayerHudAppearanceHelper.Default);
+        var initialHudStyle = PlayerHudStyleHelper.Sanitize(
+            _themeSettingsService?.CurrentSettings.PlayerHudStyle ?? PlayerHudStyleHelper.Default);
+        var initialHudSizePercent = PlayerHudSizeHelper.Sanitize(
+            _themeSettingsService?.CurrentSettings.PlayerHudSizePercent ?? PlayerHudSizeHelper.Default);
+        RunOnUi(() =>
+        {
+            HasError = false;
+            ErrorMessage = null;
+            IsControlsVisible = true;
+            MovieTitle = string.IsNullOrWhiteSpace(source.Title) ? source.OriginalUri.Host : source.Title;
+            ContextSubtitle = $"Online stream  ·  {source.OriginalUri.Host}";
+            PositionMs = 0;
+            DurationMs = 0;
+            ProgressRatio = 0;
+            CurrentTimeDisplay = "00:00";
+            RemainingTimeDisplay = "-00:00";
+            DurationDisplay = "00:00";
+            AudioTracks.Clear();
+            SubtitleTracks.Clear();
+            OnPropertyChanged(nameof(HasNextInPlaylist));
+            OnPropertyChanged(nameof(HasPreviousInPlaylist));
+            HudAppearance = _hudAppearanceOverride ?? initialHudAppearance;
+            HudStyle = initialHudStyle;
+            HudSizePercent = initialHudSizePercent;
+            NotifySubtitleSettingsChanged();
+        });
+
+        try
+        {
+            if (_themeSettingsService != null)
+            {
+                var loadedThemeSettings = await _themeSettingsService.LoadSettingsAsync().ConfigureAwait(false);
+                if (!IsCurrentPlaybackSession(sessionId) || sessionCt.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                var restoredHudAppearance = PlayerHudAppearanceHelper.Sanitize(loadedThemeSettings.PlayerHudAppearance);
+                var restoredHudSizePercent = PlayerHudSizeHelper.Sanitize(loadedThemeSettings.PlayerHudSizePercent);
+                RunOnUi(() =>
+                {
+                    if (!_disposed && IsCurrentPlaybackSession(sessionId))
+                    {
+                        HudAppearance = _hudAppearanceOverride ?? restoredHudAppearance;
+                        HudSizePercent = restoredHudSizePercent;
+                    }
+                });
+            }
+
+            if (!Uri.TryCreate(source.PlaybackUrl, UriKind.Absolute, out var playbackUri) ||
+                (playbackUri.Scheme != Uri.UriSchemeHttp && playbackUri.Scheme != Uri.UriSchemeHttps))
+            {
+                RunOnUi(() =>
+                {
+                    HasError = true;
+                    ErrorMessage = "The resolved online media address is invalid.";
+                    StopHudInactivityTimer();
+                });
+                return;
+            }
+
+            var opened = await _playerService.OpenOnlineMediaAsync(playbackUri, source.HttpHeaders).ConfigureAwait(false);
+            if (!IsCurrentPlaybackSession(sessionId) || sessionCt.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (!opened)
+            {
+                RunOnUi(() =>
+                {
+                    HasError = true;
+                    ErrorMessage = "LibVLC was unable to open this online stream. The link may have expired or may not be supported.";
+                    StopHudInactivityTimer();
+                });
+            }
+            else
+            {
+                TriggerInteraction();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            _logger.LogInformation("Online playback initialization was superseded for '{Host}'.", source.OriginalUri.Host);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Online playback initialization failed for '{Host}'.", source.OriginalUri.Host);
+            RunOnUi(() =>
+            {
+                HasError = true;
+                ErrorMessage = ex.Message;
+                StopHudInactivityTimer();
+            });
         }
         finally
         {
@@ -1577,7 +1709,11 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
 
         RunOnUi(() =>
         {
-            if (_seriesId > 0)
+            if (_isOnlinePlayback)
+            {
+                NavigationRequested?.Invoke("Online Streaming");
+            }
+            else if (_seriesId > 0)
             {
                 NavigationRequested?.Invoke($"SeriesDetails:{_seriesId}");
             }

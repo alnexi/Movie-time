@@ -160,7 +160,7 @@ jobs:
           $exitCode = 0
           try {
             & .\build-installer.ps1 `
-              -ProductVersion '1.7.2' `
+              -ProductVersion '2.0.0-beta.1' `
               -SourceCommit $env:VALIDATED_SHA *>&1 |
               Tee-Object -FilePath $logPath
             if ($LASTEXITCODE -ne 0) { $exitCode = $LASTEXITCODE }
@@ -223,11 +223,11 @@ jobs:
 
           "artifact_directory=$installerDirectory" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
-      - name: Upload verified stable installer artifact
+      - name: Upload verified Developer Beta installer artifact
         if: steps.installer_prereq.outcome == 'success' && steps.full_tests.outcome == 'success' && steps.verify_installer.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
-          name: river-1.7.2-installer-x64
+          name: river-2.0.0-beta.1-installer-x64
           path: |
             ${{ steps.verify_installer.outputs.artifact_directory }}/River-Setup-x64.exe
             ${{ steps.verify_installer.outputs.artifact_directory }}/River-Setup-x64.exe.sha256
@@ -246,7 +246,7 @@ jobs:
           Add-Content -Path $summary -Value '### Full test results'
           Add-Content -Path $summary -Value ''
           Add-Content -Path $summary -Value "Restore: $env:RESTORE_OUTCOME; installer prerequisites: $env:INSTALLER_OUTCOME; test command: $env:TEST_OUTCOME."
-          Add-Content -Path $summary -Value 'The installer was generated on this ephemeral GitHub-hosted runner solely for tests; it is not uploaded or published.'
+          Add-Content -Path $summary -Value 'The installer was generated on this ephemeral GitHub-hosted runner, verified, and uploaded as a workflow artifact. Only the gated Developer Beta publisher can attach it to a release.'
           Add-Content -Path $summary -Value ''
           $trxPath = Join-Path $env:GITHUB_WORKSPACE 'tests\MovieTime.Tests\TestResults\tests.trx'
           if (-not (Test-Path $trxPath)) {

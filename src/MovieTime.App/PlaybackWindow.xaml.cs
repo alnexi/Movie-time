@@ -7,6 +7,7 @@ using Microsoft.UI.Xaml;
 using MovieTime.App.Common;
 using MovieTime.App.Services;
 using MovieTime.App.ViewModels;
+using MovieTime.Core.Streaming;
 
 namespace MovieTime.App;
 
@@ -136,6 +137,13 @@ public sealed partial class PlaybackWindow : Window
         {
             _ = _playerViewModel.InitializeWithPlaylistAsync(filePath, movieId, queue, startIndex);
         }
+    }
+
+    public void StartOnlinePlayback(OnlineMediaSource source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        Title = string.IsNullOrWhiteSpace(source.Title) ? source.OriginalUri.Host : source.Title;
+        _ = _playerViewModel.InitializeOnlineAsync(source);
     }
 
     public Task CloseAndWaitAsync()

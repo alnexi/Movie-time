@@ -514,6 +514,11 @@ public sealed class HomeViewModel : ObservableObject, IDisposable
         {
             return "Playlists";
         }
+        if (string.Equals(trimmed, "Online Streaming", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(trimmed, "Online", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Online Streaming";
+        }
         if (string.Equals(trimmed, "Settings", StringComparison.OrdinalIgnoreCase))
         {
             return "Settings";

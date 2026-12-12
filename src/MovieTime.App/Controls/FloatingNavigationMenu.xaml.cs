@@ -62,6 +62,7 @@ public sealed partial class FloatingNavigationMenu : UserControl
             MoviesMenuButton,
             TvShowsMenuButton,
             MLibraryMenuButton,
+            OnlineStreamingMenuButton,
             PlaylistsMenuButton,
             SettingsMenuButton
         };
@@ -149,6 +150,7 @@ public sealed partial class FloatingNavigationMenu : UserControl
         ApplyItemVisualState("Movies", active, MoviesActiveSurface, MoviesIconPath, MoviesLabel);
         ApplyItemVisualState("TV Shows", active, TvShowsActiveSurface, TvShowsIconPath, TvShowsLabel);
         ApplyItemVisualState("MLibrary", active, MLibraryActiveSurface, MLibraryIconPath, MLibraryLabel);
+        ApplyItemVisualState("Online Streaming", active, OnlineStreamingActiveSurface, OnlineStreamingIconPath, OnlineStreamingLabel);
         ApplyItemVisualState("Playlists", active, PlaylistsActiveSurface, PlaylistsIconPath, PlaylistsLabel);
         ApplyItemVisualState("Settings", active, SettingsActiveSurface, SettingsIconPath, SettingsLabel);
     }
