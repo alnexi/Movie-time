@@ -553,7 +553,7 @@ public sealed partial class MainWindow : Window
 
         if (MainPlayerView.Visibility == Visibility.Visible &&
             !PlayerViewModel.HasError &&
-            string.Equals(PlayerViewModel.FilePath, playbackUrl, StringComparison.OrdinalIgnoreCase))
+            PlaybackWindowRegistry<PlaybackWindow>.PathsEqual(PlayerViewModel.FilePath, playbackUrl))
         {
             Activate();
             return true;
