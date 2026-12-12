@@ -22,6 +22,9 @@ public sealed class PlayerViewModelTests : IDisposable
     private readonly MovieRepository _movieRepository;
     private readonly MediaFileRepository _mediaFileRepository;
     private readonly PlaybackProgressRepository _progressRepository;
+    private readonly EpisodeRepository _episodeRepository;
+    private readonly SeriesRepository _seriesRepository;
+    private readonly SeasonRepository _seasonRepository;
     private readonly FakeVlcPlayerService _fakePlayer;
 
     public PlayerViewModelTests()
@@ -37,6 +40,9 @@ public sealed class PlayerViewModelTests : IDisposable
         _movieRepository = new MovieRepository(_databaseService);
         _mediaFileRepository = new MediaFileRepository(_databaseService);
         _progressRepository = new PlaybackProgressRepository(_databaseService);
+        _episodeRepository = new EpisodeRepository(_databaseService);
+        _seriesRepository = new SeriesRepository(_databaseService);
+        _seasonRepository = new SeasonRepository(_databaseService);
         _fakePlayer = new FakeVlcPlayerService();
     }
 
@@ -67,6 +73,9 @@ public sealed class PlayerViewModelTests : IDisposable
             _progressRepository,
             NullLogger<PlayerViewModel>.Instance,
             dispatcher: dispatcher,
+            episodeRepository: _episodeRepository,
+            seriesRepository: _seriesRepository,
+            seasonRepository: _seasonRepository,
             hudInactivityTimer: hudInactivityTimer);
     }
 
@@ -135,6 +144,194 @@ public sealed class PlayerViewModelTests : IDisposable
         Assert.Equal("MKV", vm.FormatDisplay);
         Assert.Equal("8.0 GB", vm.FileSizeDisplay);
         Assert.Equal(testFile, _fakePlayer.LastOpenedFile);
+    }
+
+    [Fact]
+    public async Task NextEpisodeButtonVisibility_UsesInclusiveMediaTimeThresholdAndWorksWhilePaused()
+    {
+        var sequence = await CreateEpisodeSequenceAsync();
+        using var vm = CreateViewModel();
+        await vm.InitializeAsync(sequence.CurrentFilePath, episodeId: sequence.CurrentEpisodeId);
+        _fakePlayer.Pause();
+        _fakePlayer.SimulateDurationChanged(300_000);
+        _fakePlayer.SimulatePositionChanged(209_999, 209_999f / 300_000f);
+
+        Assert.False(vm.IsPlaying);
+        Assert.False(vm.IsNextEpisodeButtonVisible);
+
+        _fakePlayer.SimulatePositionChanged(210_000, 0.7f);
+        Assert.True(vm.IsNextEpisodeButtonVisible);
+        vm.IsControlsVisible = false;
+        Assert.True(vm.IsNextEpisodeButtonVisible);
+
+        vm.SetPlaybackRate(2.0f);
+        Assert.True(vm.IsNextEpisodeButtonVisible);
+
+        vm.SeekToRatio(0.5);
+        Assert.False(vm.IsNextEpisodeButtonVisible);
+        vm.SeekToRatio(0.8);
+        Assert.True(vm.IsNextEpisodeButtonVisible);
+    }
+
+    [Fact]
+    public async Task NextEpisodeButtonVisibility_IsFalseForMovies()
+    {
+        string moviePath = Path.Combine(_tempDir, "next_episode_movie.mkv");
+        File.WriteAllText(moviePath, "movie");
+        var movie = new Movie { Title = "A Movie" };
+        await _movieRepository.InsertAsync(movie);
+
+        using var vm = CreateViewModel();
+        await vm.InitializeAsync(moviePath, movie.Id);
+        _fakePlayer.SimulateDurationChanged(300_000);
+        _fakePlayer.SimulatePositionChanged(250_000, 250_000f / 300_000f);
+
+        Assert.False(vm.IsNextEpisodeButtonVisible);
+    }
+
+    [Fact]
+    public async Task NextEpisodeButtonVisibility_IsFalseForFinalEpisodes()
+    {
+        var sequence = await CreateEpisodeSequenceAsync(includeNextEpisode: false);
+        using var vm = CreateViewModel();
+        await vm.InitializeAsync(sequence.CurrentFilePath, episodeId: sequence.CurrentEpisodeId);
+        _fakePlayer.SimulateDurationChanged(300_000);
+        _fakePlayer.SimulatePositionChanged(250_000, 250_000f / 300_000f);
+
+        Assert.False(vm.IsNextEpisodeButtonVisible);
+    }
+
+    [Fact]
+    public async Task NextEpisodeButtonVisibility_IsFalseWhenTheImmediateNextFileIsUnavailable()
+    {
+        var sequence = await CreateEpisodeSequenceAsync(createNextFile: false);
+        using var vm = CreateViewModel();
+        await vm.InitializeAsync(sequence.CurrentFilePath, episodeId: sequence.CurrentEpisodeId);
+        _fakePlayer.SimulateDurationChanged(300_000);
+        _fakePlayer.SimulatePositionChanged(250_000, 250_000f / 300_000f);
+
+        Assert.False(vm.IsNextEpisodeButtonVisible);
+    }
+
+    [Fact]
+    public async Task PlayNextEpisodeAsync_UsesRepositoryOrderingInTheSamePlayerService()
+    {
+        var sequence = await CreateEpisodeSequenceAsync();
+        using var vm = CreateViewModel();
+        await vm.InitializeAsync(sequence.CurrentFilePath, episodeId: sequence.CurrentEpisodeId);
+        _fakePlayer.SimulateDurationChanged(300_000);
+        _fakePlayer.SimulatePositionChanged(250_000, 250_000f / 300_000f);
+        Assert.True(vm.IsNextEpisodeButtonVisible);
+
+        await vm.PlayNextEpisodeAsync();
+
+        Assert.Equal(2, _fakePlayer.OpenMediaCallCount);
+        Assert.Equal(sequence.NextFilePath, _fakePlayer.LastOpenedFile);
+        Assert.Equal(sequence.NextEpisodeId, vm.EpisodeId);
+        Assert.False(vm.IsNextEpisodeButtonVisible);
+    }
+
+    [Fact]
+    public async Task PlayNextEpisodeAsync_DoesNotOpenFileRemovedAfterButtonBecameVisible()
+    {
+        var sequence = await CreateEpisodeSequenceAsync();
+        using var vm = CreateViewModel();
+        await vm.InitializeAsync(sequence.CurrentFilePath, episodeId: sequence.CurrentEpisodeId);
+        _fakePlayer.SimulateDurationChanged(300_000);
+        _fakePlayer.SimulatePositionChanged(250_000, 250_000f / 300_000f);
+        Assert.True(vm.IsNextEpisodeButtonVisible);
+        File.Delete(sequence.NextFilePath);
+
+        await vm.PlayNextEpisodeAsync();
+
+        Assert.Equal(1, _fakePlayer.OpenMediaCallCount);
+        Assert.False(vm.IsNextEpisodeButtonVisible);
+    }
+
+    [Fact]
+    public async Task PlayNextEpisodeAsync_IgnoresRepeatedConcurrentClicks()
+    {
+        var sequence = await CreateEpisodeSequenceAsync();
+        using var vm = CreateViewModel();
+        await vm.InitializeAsync(sequence.CurrentFilePath, episodeId: sequence.CurrentEpisodeId);
+        _fakePlayer.SimulateDurationChanged(300_000);
+        _fakePlayer.SimulatePositionChanged(250_000, 250_000f / 300_000f);
+
+        await Task.WhenAll(vm.PlayNextEpisodeAsync(), vm.PlayNextEpisodeAsync());
+
+        Assert.Equal(2, _fakePlayer.OpenMediaCallCount);
+        Assert.Equal(sequence.NextFilePath, _fakePlayer.LastOpenedFile);
+        Assert.Equal(sequence.NextEpisodeId, vm.EpisodeId);
+    }
+
+    private async Task<(string CurrentFilePath, string NextFilePath, int CurrentEpisodeId, int NextEpisodeId)> CreateEpisodeSequenceAsync(
+        bool includeNextEpisode = true,
+        bool createNextFile = true)
+    {
+        var series = new Series { Title = "Ordered Episodes" };
+        await _seriesRepository.InsertAsync(series);
+        var seasonOne = new Season { SeriesId = series.Id, SeasonNumber = 1, Title = "Season 1" };
+        await _seasonRepository.InsertAsync(seasonOne);
+        var seasonTwo = new Season { SeriesId = series.Id, SeasonNumber = 2, Title = "Season 2" };
+        await _seasonRepository.InsertAsync(seasonTwo);
+
+        var currentEpisode = new Episode
+        {
+            SeriesId = series.Id,
+            SeasonId = seasonOne.Id,
+            EpisodeNumber = 1,
+            Title = "Current"
+        };
+        var nextEpisode = new Episode
+        {
+            SeriesId = series.Id,
+            SeasonId = seasonOne.Id,
+            EpisodeNumber = 2,
+            Title = "Next"
+        };
+        var laterEpisode = new Episode
+        {
+            SeriesId = series.Id,
+            SeasonId = seasonTwo.Id,
+            EpisodeNumber = 1,
+            Title = "Later"
+        };
+
+        // Insert in a different order from playback order to confirm the repository ordering is reused.
+        if (includeNextEpisode)
+        {
+            await _episodeRepository.InsertAsync(laterEpisode);
+            await _episodeRepository.InsertAsync(nextEpisode);
+        }
+        await _episodeRepository.InsertAsync(currentEpisode);
+
+        var currentFilePath = Path.Combine(_tempDir, $"current_{Guid.NewGuid():N}.mkv");
+        File.WriteAllText(currentFilePath, "current episode");
+        await _mediaFileRepository.InsertAsync(new MediaFile
+        {
+            EpisodeId = currentEpisode.Id,
+            FilePath = currentFilePath,
+            FileName = Path.GetFileName(currentFilePath),
+            FileExtension = ".mkv"
+        });
+
+        var nextFilePath = Path.Combine(_tempDir, $"next_{Guid.NewGuid():N}.mkv");
+        if (includeNextEpisode)
+        {
+            if (createNextFile)
+            {
+                File.WriteAllText(nextFilePath, "next episode");
+            }
+            await _mediaFileRepository.InsertAsync(new MediaFile
+            {
+                EpisodeId = nextEpisode.Id,
+                FilePath = nextFilePath,
+                FileName = Path.GetFileName(nextFilePath),
+                FileExtension = ".mkv"
+            });
+        }
+
+        return (currentFilePath, nextFilePath, currentEpisode.Id, nextEpisode.Id);
     }
 
     [Fact]
@@ -1016,6 +1213,7 @@ internal sealed class FakeVlcPlayerService : IVlcPlayerService
     public bool IsMuted { get; set; }
 
     public string? LastOpenedFile { get; private set; }
+    public int OpenMediaCallCount { get; private set; }
     public long LastStartPositionMs { get; private set; }
     public bool TogglePlayPauseCalled { get; private set; }
     public long LastSeekRelativeDelta { get; private set; }
@@ -1093,6 +1291,7 @@ internal sealed class FakeVlcPlayerService : IVlcPlayerService
 
     public Task<bool> OpenMediaAsync(string filePath, long startPositionMs = 0)
     {
+        OpenMediaCallCount++;
         LastOpenedFile = filePath;
         LastStartPositionMs = startPositionMs;
         State = PlayerState.Playing;

@@ -533,7 +533,11 @@ public sealed class PlayerHudStyleTests : IDisposable
         Assert.Contains("HorizontalAlignment=\"Left\"", navigation);
         Assert.Contains("VerticalAlignment=\"Top\"", navigation);
         Assert.Contains("Visibility=\"{x:Bind ViewModel.IsControlsVisible, Mode=OneWay}\"", navigation);
-        Assert.Contains("Width=\"32\" Height=\"32\"", navigation);
+        Assert.Contains("Spacing=\"8\"", navigation);
+        Assert.Equal(2, CountOccurrences(navigation, "Width=\"32\" Height=\"32\""));
+        Assert.Contains("Glyph=\"&#xE72B;\" FontSize=\"16\"", navigation);
+        Assert.Contains("Glyph=\"&#xE80F;\" FontSize=\"15\"", navigation);
+        Assert.Equal(2, CountOccurrences(navigation, "HorizontalAlignment=\"Center\" VerticalAlignment=\"Center\""));
         Assert.DoesNotContain("<Border", navigation);
         Assert.DoesNotContain("<TextBlock", navigation);
         Assert.Contains("Command=\"{x:Bind ViewModel.BackCommand, Mode=OneWay}\"", navigation);
@@ -560,6 +564,31 @@ public sealed class PlayerHudStyleTests : IDisposable
     }
 
     [Fact]
+    public void NextEpisodeAction_IsBottomRightAndKeepsAppearanceIndependentOfHudVisibility()
+    {
+        var xaml = File.ReadAllText(FindRepositoryFile("src/MovieTime.App/Views/PlayerView.xaml"));
+        int buttonStart = xaml.IndexOf("<Button x:Name=\"NextEpisodeButton\"", StringComparison.Ordinal);
+        int flyoutStart = xaml.IndexOf("<!-- ================= 6. LIQUID GLASS FLYOUT MENUS", StringComparison.Ordinal);
+
+        Assert.True(buttonStart >= 0, "The standalone Next Episode action must exist.");
+        Assert.True(flyoutStart > buttonStart, "Next Episode must remain a standalone player overlay.");
+        var button = xaml.Substring(buttonStart, flyoutStart - buttonStart);
+        Assert.Contains("HorizontalAlignment=\"Right\"", button);
+        Assert.Contains("VerticalAlignment=\"Bottom\"", button);
+        Assert.Contains("ViewModel.IsNextEpisodeButtonVisible", button);
+        Assert.Contains("ViewModel.PlayNextEpisodeCommand", button);
+        Assert.DoesNotContain("IsControlsVisible", button);
+        Assert.Contains("AutomationProperties.Name=\"Play Next Episode\"", button);
+
+        var codeBehind = File.ReadAllText(FindRepositoryFile("src/MovieTime.App/Views/PlayerView.xaml.cs"));
+        int appearanceStart = codeBehind.IndexOf("private void ApplyHudAppearance", StringComparison.Ordinal);
+        int appearanceEnd = codeBehind.IndexOf("private void UpdateMinimalHudVisibility", appearanceStart, StringComparison.Ordinal);
+        Assert.True(appearanceEnd > appearanceStart, "HUD appearance application must remain bounded.");
+        var appearance = codeBehind.Substring(appearanceStart, appearanceEnd - appearanceStart);
+        Assert.Equal(2, CountOccurrences(appearance, "NextEpisodeBorder"));
+    }
+
+    [Fact]
     public void RecommendedSettingsLabel_IsOnTheFiftyPercentOption()
     {
         var xaml = File.ReadAllText(FindRepositoryFile("src/MovieTime.App/Views/SettingsView.xaml"));
@@ -573,6 +602,19 @@ public sealed class PlayerHudStyleTests : IDisposable
         Assert.True(fiftyIndex >= 0, "The 50% HUD size label must exist in the HUD Size card.");
         Assert.True(recommendedIndex > fiftyIndex, "Recommended must appear beside the 50% HUD size label.");
         Assert.True(recommendedIndex - fiftyIndex < 800, "Recommended must sit in the same HUD size row as 50%.");
+    }
+
+    private static int CountOccurrences(string value, string fragment)
+    {
+        int count = 0;
+        int index = 0;
+        while ((index = value.IndexOf(fragment, index, StringComparison.Ordinal)) >= 0)
+        {
+            count++;
+            index += fragment.Length;
+        }
+
+        return count;
     }
 
     private static string FindRepositoryFile(string relativePath)

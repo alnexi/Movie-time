@@ -324,7 +324,7 @@ public sealed partial class PlayerView : UserControl
                 VolumeControlBorder, SpeedControlBorder,
                 InfoButtonBorder, InSightButtonBorder, ContinueWatchingButtonBorder, HudAppearanceButtonBorder,
                 PreviousPlaylistBorder, SeekBackwardBorder, SeekForwardBorder, NextPlaylistBorder,
-                SubtitleButtonBorder, AudioButtonBorder, FullscreenButtonBorder
+                SubtitleButtonBorder, AudioButtonBorder, FullscreenButtonBorder, NextEpisodeBorder
             })
             {
                 if (pill == null) continue;
@@ -358,7 +358,8 @@ public sealed partial class PlayerView : UserControl
             foreach (var pill in new[]
             {
                 VolumeControlBorder, SpeedControlBorder,
-                InfoButtonBorder, InSightButtonBorder, ContinueWatchingButtonBorder, HudAppearanceButtonBorder
+                InfoButtonBorder, InSightButtonBorder, ContinueWatchingButtonBorder, HudAppearanceButtonBorder,
+                NextEpisodeBorder
             })
             {
                 if (pill == null) continue;
