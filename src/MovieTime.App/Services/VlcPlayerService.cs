@@ -1173,7 +1173,7 @@ public sealed class VlcPlayerService : IVlcPlayerService
                     var initResult = await EnsureInitializedWithSwapChainAsync(ct, forceRecreate: true).ConfigureAwait(false);
                     var session = initResult.Engine;
                     var reopenSw = Stopwatch.StartNew();
-                    var opened = OpenAndStartOnSession(session, currentFile, pos, reopenSw);
+                    var opened = OpenAndStartOnSession(session, currentFile, pos, reopenSw, isOnline: false, httpHeaders: null);
 
                     if (opened)
                     {
