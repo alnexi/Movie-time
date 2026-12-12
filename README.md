@@ -13,7 +13,7 @@
   <a href="https://dotnet.microsoft.com/"><img src="https://img.shields.io/badge/.NET-10.0%20LTS%20(x64)-512BD4?logo=dotnet" alt=".NET 10" /></a>
   <a href="https://learn.microsoft.com/en-us/windows/apps/winui/winui3/"><img src="https://img.shields.io/badge/WinUI%203-Windows%20App%20SDK%201.7-0078D7" alt="WinUI 3" /></a>
   <a href="https://github.com/alnexi/Movie-time/releases"><img src="https://img.shields.io/badge/Release-v1.7.2-blue" alt="Release v1.7.2" /></a>
-  <a href="https://github.com/alnexi/Movie-time"><img src="https://img.shields.io/badge/Automated%20Tests-503%20Passed-brightgreen" alt="503 Tests Passed" /></a>
+  <a href="https://github.com/alnexi/Movie-time"><img src="https://img.shields.io/badge/Automated%20Tests-574%20Passed-brightgreen" alt="574 Tests Passed" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT License" /></a>
 </p>
 
@@ -144,7 +144,7 @@ River uses a decoupled architecture:
 1. **`MovieTime.App`**: The user interface layer built on **WinUI 3** and the **Windows App SDK**. Handles presentation models, animations, XAML layouts, and Windows Shell integration.
 2. **`MovieTime.Core`**: Platform-agnostic engine containing domain entities, parsing heuristics, the SQLite WAL database repository, filesystem scanning, and synchronization logic.
 3. **`MovieTime.Installer`**: Standalone .NET 10 WPF single-file setup wizard with embedded offline payload decompression, Windows COM shortcut creation, and registry management.
-4. **`MovieTime.Tests`**: Automated test suite containing 502 unit and integration tests verifying parsers, database migrations, theme math, floating navigation menu routing, customizable player HUD appearance, updater security/lifecycle, installer payloads, playback initialization, and library safety.
+4. **`MovieTime.Tests`**: Automated test suite containing 574 unit and integration tests verifying parsers, database migrations, theme math, floating navigation menu routing, customizable player HUD appearance, updater security/lifecycle, installer payloads, playback initialization, and library safety.
 
 ---
 
