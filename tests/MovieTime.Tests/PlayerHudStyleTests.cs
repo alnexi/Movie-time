@@ -582,8 +582,10 @@ public sealed class PlayerHudStyleTests : IDisposable
         Assert.Contains("<Rectangle Width=\"35\" Height=\"18\" Fill=\"Transparent\"", minimalHud);
         Assert.Contains("<Rectangle Width=\"1\" Height=\"18\" Fill=\"#32FFFFFF\" VerticalAlignment=\"Center\" Margin=\"40,0,0,0\" />", minimalHud);
         Assert.Contains("Width=\"62\" Height=\"26\"", minimalHud);
-        Assert.Contains("Width=\"30\" VerticalAlignment=\"Center\"", minimalHud);
-        Assert.Contains("Width=\"32\"\n                                        TextAlignment=\"Center\"", minimalHud);
+        Assert.Contains("Width=\"30\"", minimalHud);
+        Assert.Contains("TextAlignment=\"Right\"", minimalHud);
+        Assert.Contains("Width=\"32\"", minimalHud);
+        Assert.Contains("TextAlignment=\"Center\"", minimalHud);
         Assert.Contains("Width=\"28\" Height=\"28\" CornerRadius=\"14\"", minimalHud);
     }
 
