@@ -518,6 +518,8 @@ public sealed partial class PlayerView : UserControl
         _isSecondaryWindow = true;
         BackButton.Visibility = Visibility.Collapsed;
         HomeButton.Visibility = Visibility.Collapsed;
+        MinimalBackButton.Visibility = Visibility.Collapsed;
+        MinimalHomeButton.Visibility = Visibility.Collapsed;
     }
 
     /// <summary>

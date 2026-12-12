@@ -62,6 +62,7 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
     private System.Threading.Timer? _speedFeedbackTimer;
     private System.Threading.Timer? _volumeFeedbackTimer;
     public static readonly TimeSpan HudInactivityTimeout = TimeSpan.FromMilliseconds(1000);
+    public static readonly TimeSpan HudPausedInactivityTimeout = TimeSpan.FromMilliseconds(10000);
     private readonly IHudInactivityTimer _hudInactivityTimer;
     private readonly object _hudTimerLock = new();
     private long _hudActivityGeneration;
@@ -178,6 +179,7 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
             {
                 OnPropertyChanged(nameof(IsPaused));
                 OnPropertyChanged(nameof(PlayPauseGlyph));
+                RestartHudInactivityForPlaybackState();
             }
         }
     }
@@ -1339,7 +1341,7 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
             }
 
             _hudActivityGeneration++;
-            _hudInactivityTimer.Interval = HudInactivityTimeout;
+            _hudInactivityTimer.Interval = GetHudInactivityTimeout();
             _hudInactivityTimer.StartOrReset();
         }
 
@@ -1350,6 +1352,35 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
                 IsControlsVisible = true;
             }
         });
+    }
+
+    /// <summary>
+    /// Playing hides the HUD after 1 second of inactivity; Paused keeps it for 10 seconds so the
+    /// controls stay available while the picture is still.
+    /// </summary>
+    private TimeSpan GetHudInactivityTimeout()
+    {
+        return _isPlaying ? HudInactivityTimeout : HudPausedInactivityTimeout;
+    }
+
+    /// <summary>
+    /// Re-arms the single HUD timer with the delay for the current playback state, so a Playing/Paused
+    /// transition takes effect immediately. It never shows a hidden HUD; it only changes the countdown
+    /// of a HUD that is already visible.
+    /// </summary>
+    private void RestartHudInactivityForPlaybackState()
+    {
+        lock (_hudTimerLock)
+        {
+            if (_disposed || !_isControlsVisible)
+            {
+                return;
+            }
+
+            _hudActivityGeneration++;
+            _hudInactivityTimer.Interval = GetHudInactivityTimeout();
+            _hudInactivityTimer.StartOrReset();
+        }
     }
 
     public void StopHudInactivityTimer()

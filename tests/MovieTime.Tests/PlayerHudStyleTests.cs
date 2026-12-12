@@ -478,19 +478,20 @@ public sealed class PlayerHudStyleTests : IDisposable
     }
 
     [Fact]
-    public async Task DefaultHudSize_Is100PercentAndPersistsAcrossRestarts()
+    public async Task DefaultHudSize_Is50PercentAndPersistsAcrossRestarts()
     {
+        Assert.Equal(50, PlayerHudSizeHelper.Default);
         Assert.Equal(PlayerHudSizeHelper.Default, new ThemeSettings().PlayerHudSizePercent);
 
         var service = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
         var loaded = await service.LoadSettingsAsync();
-        Assert.Equal(100, loaded.PlayerHudSizePercent);
+        Assert.Equal(50, loaded.PlayerHudSizePercent);
 
         using (var settingsVm = CreateSettingsViewModel(service))
         {
-            Assert.Equal(100, settingsVm.PlayerHudSizePercent);
-            Assert.Equal(100, settingsVm.PlayerHudSizeValue);
-            Assert.Equal("100%", settingsVm.PlayerHudSizeDisplay);
+            Assert.Equal(50, settingsVm.PlayerHudSizePercent);
+            Assert.Equal(50, settingsVm.PlayerHudSizeValue);
+            Assert.Equal("50%", settingsVm.PlayerHudSizeDisplay);
 
             await settingsVm.SetPlayerHudSizeAsync(135);
             Assert.Equal(135, settingsVm.PlayerHudSizePercent);
@@ -500,6 +501,53 @@ public sealed class PlayerHudStyleTests : IDisposable
         var restartedService = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
         var restored = await restartedService.LoadSettingsAsync();
         Assert.Equal(135, restored.PlayerHudSizePercent);
+    }
+
+    [Fact]
+    public async Task ExistingSavedHudSize_IsPreservedInsteadOfResettingToDefault()
+    {
+        _storagePathService.EnsureDirectoriesCreated();
+        await File.WriteAllTextAsync(
+            SettingsFile,
+            "{\"PlayerHudStyle\":\"Minimal\",\"PlayerHudSizePercent\":100}");
+
+        var service = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
+        var loaded = await service.LoadSettingsAsync();
+
+        Assert.Equal(100, loaded.PlayerHudSizePercent);
+    }
+
+    [Fact]
+    public void RecommendedSettingsLabel_IsOnTheFiftyPercentOption()
+    {
+        var xaml = File.ReadAllText(FindRepositoryFile("src/MovieTime.App/Views/SettingsView.xaml"));
+        var sizeCardIndex = xaml.IndexOf("<!-- HUD Size Card -->", StringComparison.Ordinal);
+        Assert.True(sizeCardIndex >= 0, "The HUD Size card must exist in Settings.");
+
+        var sizeCard = xaml.Substring(sizeCardIndex);
+        var fiftyIndex = sizeCard.IndexOf("Text=\"50%\"", StringComparison.Ordinal);
+        var recommendedIndex = sizeCard.IndexOf("Text=\"Recommended\"", StringComparison.Ordinal);
+
+        Assert.True(fiftyIndex >= 0, "The 50% HUD size label must exist in the HUD Size card.");
+        Assert.True(recommendedIndex > fiftyIndex, "Recommended must appear beside the 50% HUD size label.");
+        Assert.True(recommendedIndex - fiftyIndex < 800, "Recommended must sit in the same HUD size row as 50%.");
+    }
+
+    private static string FindRepositoryFile(string relativePath)
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory != null)
+        {
+            var candidate = Path.Combine(directory.FullName, relativePath);
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+
+            directory = directory.Parent;
+        }
+
+        throw new FileNotFoundException("Could not locate " + relativePath + " from the test output directory.");
     }
 
     [Theory]
@@ -521,15 +569,32 @@ public sealed class PlayerHudStyleTests : IDisposable
     [Fact]
     public void HudSize_NonFiniteValuesFallBackToDefault()
     {
-        Assert.Equal(100, PlayerHudSizeHelper.Sanitize(double.NaN));
-        Assert.Equal(100, PlayerHudSizeHelper.Sanitize(double.PositiveInfinity));
-        Assert.Equal(100, PlayerHudSizeHelper.Sanitize(double.NegativeInfinity));
+        Assert.Equal(50, PlayerHudSizeHelper.Sanitize(double.NaN));
+        Assert.Equal(50, PlayerHudSizeHelper.Sanitize(double.PositiveInfinity));
+        Assert.Equal(50, PlayerHudSizeHelper.Sanitize(double.NegativeInfinity));
     }
 
     [Theory]
-    [InlineData("{\"ThemeValue\":0.4,\"PlayerHudAppearance\":\"Transparent\",\"PlayerHudStyle\":\"Minimal\",\"PlayerHudSizePercent\":\"invalid\"}", 100)]
-    [InlineData("{\"ThemeValue\":0.4,\"PlayerHudAppearance\":\"Transparent\",\"PlayerHudStyle\":\"Minimal\",\"PlayerHudSizePercent\":null}", 100)]
-    [InlineData("{\"ThemeValue\":0.4,\"PlayerHudAppearance\":\"Transparent\",\"PlayerHudStyle\":\"Minimal\",\"PlayerHudSizePercent\":{}}", 100)]
+    [InlineData(50, 0.5)]
+    [InlineData(100, 1.0)]
+    [InlineData(150, 1.5)]
+    public async Task HudSize_ScalesMinimalHudFromOneSharedScaleAt50_100_150(int sizePercent, double expectedScale)
+    {
+        // Every Minimal HUD element is scaled by the one shared HudScale, so no element keeps its own size.
+        var settingsService = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
+        await settingsService.LoadSettingsAsync();
+        await settingsService.UpdatePlayerHudSizeAsync(sizePercent);
+
+        using var playerVm = CreatePlayerViewModel(new FakeVlcPlayerService(), settingsService);
+
+        Assert.Equal(sizePercent, playerVm.HudSizePercent);
+        Assert.Equal(expectedScale, playerVm.HudScale, precision: 2);
+    }
+
+    [Theory]
+    [InlineData("{\"ThemeValue\":0.4,\"PlayerHudAppearance\":\"Transparent\",\"PlayerHudStyle\":\"Minimal\",\"PlayerHudSizePercent\":\"invalid\"}", 50)]
+    [InlineData("{\"ThemeValue\":0.4,\"PlayerHudAppearance\":\"Transparent\",\"PlayerHudStyle\":\"Minimal\",\"PlayerHudSizePercent\":null}", 50)]
+    [InlineData("{\"ThemeValue\":0.4,\"PlayerHudAppearance\":\"Transparent\",\"PlayerHudStyle\":\"Minimal\",\"PlayerHudSizePercent\":{}}", 50)]
     [InlineData("{\"ThemeValue\":0.4,\"PlayerHudAppearance\":\"Transparent\",\"PlayerHudStyle\":\"Minimal\",\"PlayerHudSizePercent\":52}", 50)]
     [InlineData("{\"ThemeValue\":0.4,\"PlayerHudAppearance\":\"Transparent\",\"PlayerHudStyle\":\"Minimal\",\"PlayerHudSizePercent\":999}", 150)]
     public async Task InvalidHudSizeSettings_FallBackSafelyWithoutLosingOtherSettings(string json, int expectedSize)

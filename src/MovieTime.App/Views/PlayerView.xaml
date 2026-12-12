@@ -650,7 +650,7 @@
               HorizontalAlignment="Center"
               VerticalAlignment="Bottom"
               Margin="24,0,24,30"
-              MaxWidth="720"
+              MaxWidth="820"
               Visibility="Collapsed"
               Opacity="0"
               IsHitTestVisible="False"
@@ -664,19 +664,19 @@
 
             <Border x:Name="MinimalHudCapsuleBorder"
                     HorizontalAlignment="Center"
-                    MaxWidth="720"
-                    CornerRadius="24"
+                    MaxWidth="820"
+                    CornerRadius="20"
                     Background="{StaticResource LiquidGlassSurfaceBrush}"
                     BorderBrush="{StaticResource LiquidGlassBorderBrush}"
                     BorderThickness="1"
-                    Padding="18,10">
-                <Grid RowDefinitions="Auto,Auto" RowSpacing="4">
+                    Padding="16,6">
+                <Grid RowDefinitions="Auto,Auto" RowSpacing="2">
                     <!-- Time labels and timeline share one compact top row. -->
                     <Grid x:Name="MinimalTimelineContainer"
                           Grid.Row="0"
                           ColumnDefinitions="Auto,*,Auto"
                           ColumnSpacing="10"
-                          Height="34"
+                          Height="26"
                           Background="Transparent">
                         <TextBlock Grid.Column="0"
                                    Text="{x:Bind ViewModel.CurrentTimeDisplay, Mode=OneWay}"
@@ -692,7 +692,7 @@
                                 Value="{x:Bind ViewModel.ProgressRatio, Mode=OneWay}"
                                 HorizontalAlignment="Stretch"
                                 VerticalAlignment="Center"
-                                Height="30"
+                                Height="24"
                                 IsThumbToolTipEnabled="False"
                                 ValueChanged="MinimalTimelineSlider_ValueChanged"
                                 AutomationProperties.Name="Seek timeline">
@@ -718,16 +718,37 @@
                     <!-- All controls sit directly on the same capsule surface. -->
                     <StackPanel Grid.Row="1"
                                 Orientation="Horizontal"
-                                Spacing="9"
+                                Spacing="8"
                                 HorizontalAlignment="Center"
                                 VerticalAlignment="Center">
-                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <Button x:Name="MinimalBackButton"
+                                    Command="{x:Bind ViewModel.BackCommand, Mode=OneWay}"
+                                    Style="{StaticResource HudActionButtonStyle}"
+                                    Width="30" Height="30" CornerRadius="15"
+                                    ToolTipService.ToolTip="Back to Library"
+                                    AutomationProperties.Name="Back">
+                                <FontIcon Glyph="&#xE72B;" FontSize="13" Foreground="#FFFFFF" />
+                            </Button>
+                            <Button x:Name="MinimalHomeButton"
+                                    Command="{x:Bind ViewModel.NavigateHomeCommand, Mode=OneWay}"
+                                    Style="{StaticResource HudActionButtonStyle}"
+                                    Width="30" Height="30" CornerRadius="15"
+                                    ToolTipService.ToolTip="Navigate Home (H)"
+                                    AutomationProperties.Name="Home">
+                                <FontIcon Glyph="&#xE80F;" FontSize="13" Foreground="#FFFFFF" />
+                            </Button>
+                        </StackPanel>
+
+                        <Rectangle Width="1" Height="18" Fill="#32FFFFFF" VerticalAlignment="Center" />
+
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                             <Button Command="{x:Bind ViewModel.SeekBackwardCommand, Mode=OneWay}"
                                     Style="{StaticResource HudActionButtonStyle}"
-                                    Width="34" Height="34" CornerRadius="17"
+                                    Width="30" Height="30" CornerRadius="15"
                                     ToolTipService.ToolTip="Rewind 10 Seconds (J)"
                                     AutomationProperties.Name="Rewind 10 Seconds">
-                                <FontIcon Glyph="&#xEE35;" FontSize="15" Foreground="#FFFFFF" RenderTransformOrigin="0.5,0.5">
+                                <FontIcon Glyph="&#xEE35;" FontSize="14" Foreground="#FFFFFF" RenderTransformOrigin="0.5,0.5">
                                     <FontIcon.RenderTransform>
                                         <ScaleTransform ScaleX="-1" />
                                     </FontIcon.RenderTransform>
@@ -735,11 +756,11 @@
                             </Button>
                             <Button Command="{x:Bind ViewModel.PlayPauseCommand, Mode=OneWay}"
                                     Style="{StaticResource HudActionButtonStyle}"
-                                    Width="42" Height="42" CornerRadius="21"
+                                    Width="36" Height="36" CornerRadius="18"
                                     ToolTipService.ToolTip="Play / Pause (Space)"
                                     AutomationProperties.Name="Play or Pause">
                                 <FontIcon Glyph="{x:Bind ViewModel.PlayPauseGlyph, Mode=OneWay}"
-                                          FontSize="19"
+                                          FontSize="18"
                                           Foreground="#FFFFFF"
                                           HorizontalAlignment="Center"
                                           VerticalAlignment="Center"
@@ -747,29 +768,29 @@
                             </Button>
                             <Button Command="{x:Bind ViewModel.SeekForwardCommand, Mode=OneWay}"
                                     Style="{StaticResource HudActionButtonStyle}"
-                                    Width="34" Height="34" CornerRadius="17"
+                                    Width="30" Height="30" CornerRadius="15"
                                     ToolTipService.ToolTip="Forward 10 Seconds (L)"
                                     AutomationProperties.Name="Forward 10 Seconds">
-                                <FontIcon Glyph="&#xEE35;" FontSize="15" Foreground="#FFFFFF" />
+                                <FontIcon Glyph="&#xEE35;" FontSize="14" Foreground="#FFFFFF" />
                             </Button>
                         </StackPanel>
 
-                        <Rectangle Width="1" Height="22" Fill="#32FFFFFF" VerticalAlignment="Center" />
+                        <Rectangle Width="1" Height="18" Fill="#32FFFFFF" VerticalAlignment="Center" />
 
                         <!-- Volume -->
-                        <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                             <Button Command="{x:Bind ViewModel.ToggleMuteCommand, Mode=OneWay}"
                                     Style="{StaticResource HudActionButtonStyle}"
-                                    Width="30" Height="30" CornerRadius="15"
+                                    Width="28" Height="28" CornerRadius="14"
                                     ToolTipService.ToolTip="Mute / Unmute (M)"
                                     AutomationProperties.Name="Mute or Unmute">
-                                <FontIcon Glyph="{x:Bind ViewModel.VolumeGlyph, Mode=OneWay}" FontSize="14" Foreground="#FFFFFF" />
+                                <FontIcon Glyph="{x:Bind ViewModel.VolumeGlyph, Mode=OneWay}" FontSize="13" Foreground="#FFFFFF" />
                             </Button>
                             <Slider x:Name="MinimalVolumeSlider"
                                     Minimum="0"
                                     Maximum="200"
                                     Value="{x:Bind ViewModel.Volume, Mode=TwoWay}"
-                                    Width="62" Height="28"
+                                    Width="62" Height="26"
                                     VerticalAlignment="Center"
                                     ToolTipService.ToolTip="Volume 0–200%"
                                     AutomationProperties.Name="Volume">
@@ -787,13 +808,13 @@
                                        TextAlignment="Right" />
                         </StackPanel>
 
-                        <Rectangle Width="1" Height="22" Fill="#32FFFFFF" VerticalAlignment="Center" />
+                        <Rectangle Width="1" Height="18" Fill="#32FFFFFF" VerticalAlignment="Center" />
 
                         <!-- Playback speed -->
                         <StackPanel Orientation="Horizontal" Spacing="1" VerticalAlignment="Center">
                             <Button Command="{x:Bind ViewModel.DecreaseSpeedCommand, Mode=OneWay}"
                                     Style="{StaticResource HudActionButtonStyle}"
-                                    Width="28" Height="28" CornerRadius="14"
+                                    Width="26" Height="26" CornerRadius="13"
                                     ToolTipService.ToolTip="Decrease speed (-0.1x)"
                                     AutomationProperties.Name="Decrease playback speed">
                                 <FontIcon Glyph="&#xE738;" FontSize="10" Foreground="#C0C0C8" />
@@ -807,41 +828,41 @@
                                        VerticalAlignment="Center" />
                             <Button Command="{x:Bind ViewModel.IncreaseSpeedCommand, Mode=OneWay}"
                                     Style="{StaticResource HudActionButtonStyle}"
-                                    Width="28" Height="28" CornerRadius="14"
+                                    Width="26" Height="26" CornerRadius="13"
                                     ToolTipService.ToolTip="Increase speed (+0.1x)"
                                     AutomationProperties.Name="Increase playback speed">
                                 <FontIcon Glyph="&#xE710;" FontSize="10" Foreground="#C0C0C8" />
                             </Button>
                         </StackPanel>
 
-                        <Rectangle Width="1" Height="22" Fill="#32FFFFFF" VerticalAlignment="Center" />
+                        <Rectangle Width="1" Height="18" Fill="#32FFFFFF" VerticalAlignment="Center" />
 
                         <!-- Media info, subtitles, audio, HUD appearance, and fullscreen -->
                         <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
                             <Button Command="{x:Bind ViewModel.ToggleInfoCommand, Mode=OneWay}"
                                     Style="{StaticResource HudActionButtonStyle}"
-                                    Width="30" Height="30" CornerRadius="15"
+                                    Width="28" Height="28" CornerRadius="14"
                                     ToolTipService.ToolTip="Media Info"
                                     AutomationProperties.Name="Info">
-                                <FontIcon Glyph="&#xE946;" FontSize="14" Foreground="#FFFFFF" />
+                                <FontIcon Glyph="&#xE946;" FontSize="13" Foreground="#FFFFFF" />
                             </Button>
                             <Button Command="{x:Bind ViewModel.ToggleSubtitleMenuCommand, Mode=OneWay}"
                                     Style="{StaticResource HudActionButtonStyle}"
-                                    Width="30" Height="30" CornerRadius="15"
+                                    Width="28" Height="28" CornerRadius="14"
                                     ToolTipService.ToolTip="Subtitles"
                                     AutomationProperties.Name="Subtitles">
-                                <FontIcon Glyph="&#xE8BD;" FontSize="14" Foreground="#FFFFFF" />
+                                <FontIcon Glyph="&#xE8BD;" FontSize="13" Foreground="#FFFFFF" />
                             </Button>
                             <Button Command="{x:Bind ViewModel.ToggleAudioMenuCommand, Mode=OneWay}"
                                     Style="{StaticResource HudActionButtonStyle}"
-                                    Width="30" Height="30" CornerRadius="15"
+                                    Width="28" Height="28" CornerRadius="14"
                                     ToolTipService.ToolTip="Audio Options"
                                     AutomationProperties.Name="Audio Options">
-                                <FontIcon Glyph="&#xEC4F;" FontSize="14" Foreground="#FFFFFF" />
+                                <FontIcon Glyph="&#xEC4F;" FontSize="13" Foreground="#FFFFFF" />
                             </Button>
                             <Button x:Name="MinimalHudSettingsButton"
                                     Style="{StaticResource HudActionButtonStyle}"
-                                    Width="30" Height="30" CornerRadius="15"
+                                    Width="28" Height="28" CornerRadius="14"
                                     Visibility="{x:Bind ViewModel.CanOverrideHudAppearance, Mode=OneWay}"
                                     ToolTipService.ToolTip="Set HUD appearance for this window only"
                                     AutomationProperties.Name="HUD appearance">
@@ -852,14 +873,14 @@
                                         <MenuFlyoutItem Text="Liquid Glass" Click="OnSetTransparentHudAppearanceClicked" />
                                     </MenuFlyout>
                                 </Button.Flyout>
-                                <FontIcon Glyph="&#xE713;" FontSize="14" Foreground="#FFFFFF" />
+                                <FontIcon Glyph="&#xE713;" FontSize="13" Foreground="#FFFFFF" />
                             </Button>
                             <Button Command="{x:Bind ViewModel.ToggleFullscreenCommand, Mode=OneWay}"
                                     Style="{StaticResource HudActionButtonStyle}"
-                                    Width="30" Height="30" CornerRadius="15"
+                                    Width="28" Height="28" CornerRadius="14"
                                     ToolTipService.ToolTip="Toggle Fullscreen (F)"
                                     AutomationProperties.Name="Toggle Fullscreen">
-                                <FontIcon Glyph="&#xE740;" FontSize="14" Foreground="#FFFFFF" />
+                                <FontIcon Glyph="&#xE740;" FontSize="13" Foreground="#FFFFFF" />
                             </Button>
                         </StackPanel>
                     </StackPanel>

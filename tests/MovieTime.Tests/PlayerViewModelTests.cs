@@ -229,6 +229,23 @@ public sealed class PlayerViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task NavigateHomeCommand_StopsPlayerAndRaisesHomeNavigation()
+    {
+        var vm = CreateViewModel();
+        string? navigationTarget = null;
+        vm.NavigationRequested += target => navigationTarget = target;
+
+        vm.NavigateHomeCommand.Execute(null);
+        for (int i = 0; i < 100 && navigationTarget == null; i++)
+        {
+            await Task.Delay(10);
+        }
+
+        Assert.True(_fakePlayer.StopCalled);
+        Assert.Equal("Home", navigationTarget);
+    }
+
+    [Fact]
     public async Task Dispose_AfterAwaitedStop_DoesNotQueueAnotherFireAndForgetStop()
     {
         var vm = CreateViewModel();
@@ -564,6 +581,108 @@ public sealed class PlayerViewModelTests : IDisposable
     }
 
     [Fact]
+    public void HudAutoHide_PlayingUsesOneSecondAndPausedUsesTenSeconds()
+    {
+        var fakeTimer = new FakeHudInactivityTimer();
+        using var vm = CreateViewModel(hudInactivityTimer: fakeTimer);
+        Assert.Equal(TimeSpan.FromMilliseconds(10000), PlayerViewModel.HudPausedInactivityTimeout);
+
+        _fakePlayer.Play();
+        vm.TriggerInteraction();
+        Assert.Equal(TimeSpan.FromMilliseconds(1000), fakeTimer.Interval);
+
+        _fakePlayer.Pause();
+        vm.TriggerInteraction();
+        Assert.Equal(TimeSpan.FromMilliseconds(10000), fakeTimer.Interval);
+        Assert.True(fakeTimer.IsRunning);
+    }
+
+    [Fact]
+    public void HudAutoHide_PausingSwitchesToTenSecondDelayAndResumingRestoresOneSecond()
+    {
+        var fakeTimer = new FakeHudInactivityTimer();
+        using var vm = CreateViewModel(hudInactivityTimer: fakeTimer);
+        _fakePlayer.Play();
+        vm.TriggerInteraction();
+
+        _fakePlayer.Pause();
+        Assert.Equal(TimeSpan.FromMilliseconds(10000), fakeTimer.Interval);
+        Assert.True(vm.IsControlsVisible);
+        Assert.True(fakeTimer.IsRunning);
+
+        _fakePlayer.Play();
+        Assert.Equal(TimeSpan.FromMilliseconds(1000), fakeTimer.Interval);
+        Assert.True(fakeTimer.IsRunning);
+    }
+
+    [Fact]
+    public void HudAutoHide_PlaybackTransitionDoesNotShowAHiddenHud()
+    {
+        var fakeTimer = new FakeHudInactivityTimer();
+        using var vm = CreateViewModel(hudInactivityTimer: fakeTimer);
+        _fakePlayer.Play();
+        vm.TriggerInteraction();
+        fakeTimer.SimulateElapsed();
+        Assert.False(vm.IsControlsVisible);
+
+        _fakePlayer.Pause();
+
+        Assert.False(vm.IsControlsVisible);
+        Assert.False(fakeTimer.IsRunning);
+    }
+
+    [Fact]
+    public void HudAutoHide_PausedHudStaysVisibleBeyondOneSecondWhileInteractionResetsTheTimer()
+    {
+        var fakeTimer = new FakeHudInactivityTimer();
+        using var vm = CreateViewModel(hudInactivityTimer: fakeTimer);
+        _fakePlayer.Pause();
+        vm.TriggerInteraction();
+
+        // A pointer or HUD interaction reruns the countdown, so a paused HUD stays up for the full delay.
+        for (int i = 0; i < 5; i++)
+        {
+            vm.TriggerInteraction();
+        }
+
+        Assert.True(vm.IsControlsVisible);
+        Assert.Equal(TimeSpan.FromMilliseconds(10000), fakeTimer.Interval);
+
+        fakeTimer.SimulateElapsed();
+        Assert.False(vm.IsControlsVisible);
+    }
+
+    [Fact]
+    public void HudAutoHide_MultiplePlayerViewModelsKeepIndependentDelays()
+    {
+        // Each playback window owns its own player service and HUD timer, so their delays never interact.
+        var mainPlayer = new FakeVlcPlayerService();
+        var secondaryPlayer = new FakeVlcPlayerService();
+        var mainTimer = new FakeHudInactivityTimer();
+        var secondaryTimer = new FakeHudInactivityTimer();
+        using var mainVm = new PlayerViewModel(
+            mainPlayer, _movieRepository, _mediaFileRepository, _progressRepository,
+            NullLogger<PlayerViewModel>.Instance, hudInactivityTimer: mainTimer);
+        using var secondaryVm = new PlayerViewModel(
+            secondaryPlayer, _movieRepository, _mediaFileRepository, _progressRepository,
+            NullLogger<PlayerViewModel>.Instance, hudInactivityTimer: secondaryTimer);
+
+        mainPlayer.Play();
+        secondaryPlayer.Pause();
+        mainVm.TriggerInteraction();
+        secondaryVm.TriggerInteraction();
+
+        Assert.Equal(TimeSpan.FromMilliseconds(1000), mainTimer.Interval);
+        Assert.Equal(TimeSpan.FromMilliseconds(10000), secondaryTimer.Interval);
+
+        // Hiding the playing window must not affect the paused window's countdown.
+        mainTimer.SimulateElapsed();
+        Assert.False(mainVm.IsControlsVisible);
+        Assert.True(secondaryVm.IsControlsVisible);
+        Assert.True(secondaryTimer.IsRunning);
+    }
+
+    [Fact]
     public void HudAutoHide_HidesAfterTimeout_BothWhenPlayingAndWhenPaused()
     {
         var fakeTimer = new FakeHudInactivityTimer();
@@ -584,6 +703,7 @@ public sealed class PlayerViewModelTests : IDisposable
         Assert.True(vm.IsPaused);
         Assert.True(vm.IsControlsVisible);
         Assert.True(fakeTimer.IsRunning);
+        Assert.Equal(TimeSpan.FromMilliseconds(10000), fakeTimer.Interval);
 
         fakeTimer.SimulateElapsed();
         Assert.False(vm.IsControlsVisible);
