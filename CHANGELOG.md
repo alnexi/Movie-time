@@ -9,7 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Minimal HUD Geometry**: The capsule is wider and flatter, with tighter padding and control spacing, and still covers less of the picture.
+- **HUD Size Default**: New installations default to 50% (marked Recommended). Saved HUD Size preferences are kept.
+- **Playback-Aware HUD Auto-Hide**: The HUD hides 1 second after pointer inactivity while playing, and 10 seconds after inactivity while paused.
+
 ### Added
+- **Minimal HUD Back and Home**: Back and Home buttons in the Minimal HUD use the same navigation as the Classic HUD. Secondary playback windows keep these hidden.
 - **Minimal HUD Floating Capsule**: Reworked Minimal into one compact, centered capsule with the current time, seek timeline, and duration above streamlined controls. Tinted and Liquid Glass keep identical geometry; the capsule scales live from 50% to 150% in persistent 5% increments, while Classic remains unchanged. Entrance and exit motion follows the existing HUD visibility and inactivity lifecycle.
 
 ### Fixed

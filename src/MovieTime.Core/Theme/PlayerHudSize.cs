@@ -10,7 +10,7 @@ namespace MovieTime.Core.Theme;
 /// </summary>
 public static class PlayerHudSizeHelper
 {
-    public const int Default = 100;
+    public const int Default = 50;
     public const int Minimum = 50;
     public const int Maximum = 150;
     public const int Step = 5;
