@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.0.1-beta.1] - Unreleased (River — Online Streaming Engine)
+
+### Changed
+- **Layered Streaming Engine**: Replaced the single online resolver with separate units for URL policy, HTTP transport, source probing, provider adapters, manifest inspection, playback policy, playback monitoring, diagnostics, and explicit transfers. `OnlineMediaService` now only orchestrates them; the WinUI layer never talks to a provider or extractor directly.
+- **URL Handling**: Only public HTTP/HTTPS addresses with no credentials and no custom port are accepted. Loopback, private, link-local, CGNAT, multicast and reserved destinations are refused at validation and again at connection time, so redirects and DNS results cannot reach local services. HTTP-to-HTTPS downgrades and more than five redirects are refused.
+- **Source Discovery**: Direct files and manifests are classified by content type, extension and a bounded prefix read (4 KiB) instead of extension alone. HLS/DASH manifests are inspected for declared qualities and live state, with 256 KiB limits and rejection of key tags, `ContentProtection`, DTDs and external entities.
+- **Provider Adapters**: YouTube, Vimeo and Dailymotion use pinned extractor adapters; other public sites fall back to conservative published-media detection, then to the generic extractor. A provider failure is reported as one classified error and cannot break the rest of the engine.
+- **Playback**: Streams still play through River's existing LibVLC player, HUD and multi-window routing, now with protocol-aware network caching (1.5 s for HLS/DASH, 0.8 s for progressive media), buffering state, and only injected `User-Agent`/`Referer` headers. Expired CDN links are re-resolved on each Play.
+- **Downloads**: Downloads remain explicit and separate from playback. Direct files are staged beside the destination with progress, speed, remaining time, disk-space validation and cleanup; manifests and website sources use the verified extractor. Entering, resolving, playing, pausing, seeking or closing never saves media.
+- **Diagnostics**: Errors are classified into address, DNS, network, timeout, TLS, redirect, authorization, not-found, throttled, server, HTTP, extractor, dependency, manifest, unsupported, protected, storage and playback categories, with fixed user-facing messages. Online logs no longer contain signed URLs, and native LibVLC diagnostics are suppressed for online sessions.
+- **Extractor Hardening**: yt-dlp runs with its machine configuration, plugin directories, browser cookies, remote components and proxy variables ignored; the pinned executable is size- and SHA-256-verified before use, and concurrent extractor runs are bounded.
+- **Streaming Screen**: The screen now separates discovery (`Find video`), playback (`Play in River`) and `Open original link in browser`, shows provider/quality details and unavailable-versus-measured metrics, and only offers `Download…` when a transfer is actually supported.
+
+### Tests
+- Added coverage for public-address policy, private-range and credential rejection, HLS/DASH manifest parsing and protection rejection, playback-monitor bookkeeping, protocol-specific caching, error classification, extractor header filtering, URL case sensitivity, and streaming/download separation.
+
+### Limitations
+- Website extraction and real network playback were not exercised by automated tests; they require manual verification on Windows x64.
+- DRM, sign-in, paywall and access restrictions are not bypassed. Sites that require their own player are opened externally.
+
 ## [2.0.0-beta.1] - Unreleased (River — Online Streaming)
 
 ### Added

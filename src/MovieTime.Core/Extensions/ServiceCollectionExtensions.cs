@@ -54,6 +54,13 @@ public static class ServiceCollectionExtensions
 
         // Online streaming and explicit downloads
         services.AddSingleton<YtDlpExecutableProvider>();
+        services.AddSingleton<IOnlineExtractor, YtDlpExtractor>();
+        services.AddSingleton(_ => new OnlineHttpTransport());
+        services.AddSingleton<OnlineMediaProbe>();
+        services.AddSingleton<OnlineProgressiveTransfer>();
+        services.AddSingleton<IOnlineSourceProvider>(sp => new WebsiteSourceProvider(sp.GetRequiredService<IOnlineExtractor>(), "YouTube", "youtube", "youtube.com", "youtu.be"));
+        services.AddSingleton<IOnlineSourceProvider>(sp => new WebsiteSourceProvider(sp.GetRequiredService<IOnlineExtractor>(), "Vimeo", "Vimeo", "vimeo.com"));
+        services.AddSingleton<IOnlineSourceProvider>(sp => new WebsiteSourceProvider(sp.GetRequiredService<IOnlineExtractor>(), "Dailymotion", "Dailymotion", "dailymotion.com", "dai.ly"));
         services.AddSingleton<IOnlineMediaService, OnlineMediaService>();
         services.AddSingleton<IOnlineMediaDownloadManager, OnlineMediaDownloadManager>();
 

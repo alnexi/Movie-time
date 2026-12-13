@@ -57,6 +57,9 @@ public sealed class YtDlpExecutableProvider : IDisposable
                     cancellationToken).ConfigureAwait(false);
                 response.EnsureSuccessStatusCode();
 
+                const int expectedSize = 23634477;
+                if (response.Content.Headers.ContentLength is long length && length != expectedSize)
+                    throw new InvalidDataException("The extractor download has an unexpected size.");
                 await using (var source = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false))
                 await using (var destination = new FileStream(
                     partialPath,
@@ -66,7 +69,16 @@ public sealed class YtDlpExecutableProvider : IDisposable
                     64 * 1024,
                     FileOptions.Asynchronous | FileOptions.SequentialScan))
                 {
-                    await source.CopyToAsync(destination, 64 * 1024, cancellationToken).ConfigureAwait(false);
+                    var buffer = new byte[65536];
+                    var written = 0;
+                    int read;
+                    while ((read = await source.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false)) != 0)
+                    {
+                        written += read;
+                        if (written > expectedSize) throw new InvalidDataException("The extractor download exceeds its pinned size.");
+                        await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+                    }
+                    if (written != expectedSize) throw new InvalidDataException("The extractor download is incomplete.");
                 }
 
                 if (!await HasExpectedHashAsync(partialPath, cancellationToken).ConfigureAwait(false))

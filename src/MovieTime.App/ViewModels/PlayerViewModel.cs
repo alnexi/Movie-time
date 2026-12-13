@@ -119,6 +119,19 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
     public int EpisodeId => _episodeId;
     public int MediaFileId => _mediaFileId;
     public bool IsOnlinePlayback => _isOnlinePlayback;
+    private string _onlineProvider = string.Empty;
+    private string _onlineQuality = string.Empty;
+    public string OnlinePlaybackDetails
+    {
+        get
+        {
+            if (!IsOnlinePlayback) return string.Empty;
+            var metrics = _playerService.OnlineMeasurements;
+            var start = metrics?.TimeToPlaying is TimeSpan time ? $"{time.TotalMilliseconds:F0} ms" : "Unavailable";
+            var rebuffer = metrics?.RebufferCount.ToString() ?? "Unavailable";
+            return $"{_onlineProvider} · LibVLC · {_onlineQuality}\n{_playerService.State}\nTime to Playing: {start} · Rebuffer events: {rebuffer}\nThroughput, buffer duration and dropped frames: unavailable";
+        }
+    }
     public string FilePath => _filePath;
 
     public string MovieTitle
@@ -929,8 +942,11 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         ArgumentNullException.ThrowIfNull(source);
         var (sessionId, sessionCts) = BeginPlaybackSession();
         var sessionCt = sessionCts.Token;
-        _filePath = source.PlaybackUrl;
+        _filePath = source.OriginalUri.AbsoluteUri;
         _isOnlinePlayback = true;
+        _onlineProvider = source.Provider;
+        _onlineQuality = source.Kind != OnlineMediaKind.Progressive ? "Auto quality" :
+            source.SelectedHeight is int height ? $"{height}p selected" : "Source quality";
         _movieId = 0;
         _episodeId = 0;
         _seriesId = 0;
@@ -961,6 +977,9 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
             IsControlsVisible = true;
             MovieTitle = string.IsNullOrWhiteSpace(source.Title) ? source.OriginalUri.Host : source.Title;
             ContextSubtitle = $"Online stream  ·  {source.OriginalUri.Host}";
+            ResolutionDisplay = VideoCodecDisplay = AudioCodecDisplay = FileSizeDisplay = "Unavailable";
+            FormatDisplay = source.Format?.ToUpperInvariant() ?? "Unavailable";
+            OnPropertyChanged(nameof(OnlinePlaybackDetails));
             PositionMs = 0;
             DurationMs = 0;
             ProgressRatio = 0;
@@ -999,8 +1018,7 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
                 });
             }
 
-            if (!Uri.TryCreate(source.PlaybackUrl, UriKind.Absolute, out var playbackUri) ||
-                (playbackUri.Scheme != Uri.UriSchemeHttp && playbackUri.Scheme != Uri.UriSchemeHttps))
+            if (!OnlineAddressPolicy.TryParse(source.PlaybackUrl, out _))
             {
                 RunOnUi(() =>
                 {
@@ -1011,7 +1029,7 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
                 return;
             }
 
-            var opened = await _playerService.OpenOnlineMediaAsync(playbackUri, source.HttpHeaders).ConfigureAwait(false);
+            var opened = await _playerService.OpenOnlineMediaAsync(source).ConfigureAwait(false);
             if (!IsCurrentPlaybackSession(sessionId) || sessionCt.IsCancellationRequested)
             {
                 return;

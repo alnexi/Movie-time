@@ -65,7 +65,7 @@ public sealed partial class PlaybackWindow : Window
         Activated += OnWindowActivated;
         Closed += OnWindowClosed;
 
-        Title = Path.GetFileNameWithoutExtension(filePath);
+        Title = MovieTime.Core.Streaming.OnlineAddressPolicy.TryParse(filePath, out _) ? "River — Online Streaming" : Path.GetFileNameWithoutExtension(filePath);
         ApplyDarkTitleBar();
         try
         {

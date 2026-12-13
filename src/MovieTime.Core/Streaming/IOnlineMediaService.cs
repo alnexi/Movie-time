@@ -4,7 +4,7 @@ using System.Threading.Tasks;
 
 namespace MovieTime.Core.Streaming;
 
-public sealed record OnlineMediaDownloadProgress(double? Percent, string? Status = null);
+public sealed record OnlineMediaDownloadProgress(double? Percent, string? Status = null, double? BytesPerSecond = null, double? SecondsRemaining = null);
 
 /// <summary>
 /// Resolves public website links to media URLs and performs explicitly requested downloads.

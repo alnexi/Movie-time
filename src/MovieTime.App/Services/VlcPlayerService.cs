@@ -10,6 +10,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.UI.Xaml;
 using MovieTime.Core.Playback;
+using MovieTime.Core.Streaming;
 
 namespace MovieTime.App.Services;
 
@@ -39,6 +40,9 @@ public sealed class VlcPlayerService : IVlcPlayerService
     private Media? _currentMedia;
     private volatile VideoView? _attachedVideoView;
     private string? _currentFilePath;
+    private volatile bool _onlineSession;
+    private readonly OnlinePlaybackMonitor _onlineMonitor = new();
+    public OnlinePlaybackMeasurements? OnlineMeasurements => _onlineSession ? _onlineMonitor.Snapshot() : null;
     private string? _externalAudioPath;
     private string? _externalSubtitlePath;
     private long _audioDelayMs;
@@ -491,7 +495,7 @@ public sealed class VlcPlayerService : IVlcPlayerService
 
     private void OnLibVlcLog(object? sender, LogEventArgs e)
     {
-        if (_isDisposed) return;
+        if (_isDisposed || _onlineSession) return;
 
         var module = e.Module ?? string.Empty;
         bool isRelevantModule = module.Contains("direct3d11", StringComparison.OrdinalIgnoreCase)
@@ -531,6 +535,7 @@ public sealed class VlcPlayerService : IVlcPlayerService
     private void HookMediaPlayerEvents(MediaPlayer mp)
     {
         mp.Playing += OnPlaying;
+        mp.Buffering += OnBuffering;
         mp.Paused += OnPaused;
         mp.Stopped += OnStopped;
         mp.EndReached += OnEndReached;
@@ -549,6 +554,7 @@ public sealed class VlcPlayerService : IVlcPlayerService
     private void UnhookMediaPlayerEvents(MediaPlayer mp)
     {
         mp.Playing -= OnPlaying;
+        mp.Buffering -= OnBuffering;
         mp.Paused -= OnPaused;
         mp.Stopped -= OnStopped;
         mp.EndReached -= OnEndReached;
@@ -588,23 +594,25 @@ public sealed class VlcPlayerService : IVlcPlayerService
     public Task<bool> OpenMediaAsync(string filePath, long startPositionMs = 0) =>
         OpenMediaCoreAsync(filePath, startPositionMs, httpHeaders: null, isOnline: false);
 
-    public Task<bool> OpenOnlineMediaAsync(Uri playbackUri, IReadOnlyDictionary<string, string> httpHeaders)
-    {
-        if (playbackUri == null || !playbackUri.IsAbsoluteUri ||
-            (playbackUri.Scheme != Uri.UriSchemeHttp && playbackUri.Scheme != Uri.UriSchemeHttps) ||
-            !string.IsNullOrEmpty(playbackUri.UserInfo))
-        {
-            return Task.FromResult(false);
-        }
+    public Task<bool> OpenOnlineMediaAsync(Uri playbackUri, IReadOnlyDictionary<string, string> httpHeaders) =>
+        OpenOnlineCoreAsync(playbackUri, httpHeaders, OnlineMediaKind.Progressive);
 
-        return OpenMediaCoreAsync(playbackUri.AbsoluteUri, 0, httpHeaders, isOnline: true);
-    }
+    public Task<bool> OpenOnlineMediaAsync(OnlineMediaSource source) =>
+        OnlineAddressPolicy.TryParse(source.PlaybackUrl, out var uri)
+            ? OpenOnlineCoreAsync(uri, source.HttpHeaders, source.Kind)
+            : Task.FromResult(false);
+
+    private Task<bool> OpenOnlineCoreAsync(Uri playbackUri, IReadOnlyDictionary<string, string> httpHeaders, OnlineMediaKind kind) =>
+        OnlineAddressPolicy.IsWebAddress(playbackUri)
+            ? OpenMediaCoreAsync(playbackUri.AbsoluteUri, 0, httpHeaders, isOnline: true, networkCache: OnlinePlaybackPolicy.NetworkCacheMilliseconds(kind))
+            : Task.FromResult(false);
 
     private async Task<bool> OpenMediaCoreAsync(
         string filePath,
         long startPositionMs,
         IReadOnlyDictionary<string, string>? httpHeaders,
-        bool isOnline)
+        bool isOnline,
+        int networkCache = 0)
     {
         if (_isDisposed)
         {
@@ -620,9 +628,10 @@ public sealed class VlcPlayerService : IVlcPlayerService
         }
 
         var requestSw = Stopwatch.StartNew();
+        var logName = isOnline ? "online stream" : Path.GetFileName(filePath);
         _logger.LogInformation(
             "[Playback] OpenMediaAsync requested for '{File}' (StartPos={StartMs}ms, HasSwapChain={HasSwapChain}, Prewarmed={Prewarmed}).",
-            Path.GetFileName(filePath),
+            logName,
             startPositionMs,
             _coordinator.HasSwapChainOptions,
             _coordinator.IsPrewarmed);
@@ -663,15 +672,14 @@ public sealed class VlcPlayerService : IVlcPlayerService
                     initResult.HasSwapChain);
 
                 ct.ThrowIfCancellationRequested();
-                return OpenAndStartOnSession(initResult.Engine, filePath, startPositionMs, requestSw, isOnline, httpHeaders);
+                return OpenAndStartOnSession(initResult.Engine, filePath, startPositionMs, requestSw, isOnline, httpHeaders, networkCache);
             }).ConfigureAwait(false);
 
             if (execResult.WasCanceled)
             {
                 _logger.LogInformation(
                     "[Playback] OpenMediaAsync superseded or canceled after {ElapsedMs}ms for '{File}'.",
-                    requestSw.ElapsedMilliseconds,
-                    Path.GetFileName(filePath));
+                    requestSw.ElapsedMilliseconds, logName);
                 return false;
             }
 
@@ -679,9 +687,12 @@ public sealed class VlcPlayerService : IVlcPlayerService
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "[Playback] Unexpected error opening media file: {Path}", filePath);
+            if (isOnline)
+                _logger.LogWarning("[Playback] Online engine initialization failed ({FailureType}).", ex.GetType().Name);
+            else
+                _logger.LogError(ex, "[Playback] Unexpected error opening media file: {Path}", filePath);
             State = PlayerState.Error;
-            PlaybackError?.Invoke($"Error opening media: {ex.Message}");
+            PlaybackError?.Invoke(isOnline ? OnlineStreamException.Describe(OnlineStreamError.Playback) : $"Error opening media: {ex.Message}");
             return false;
         }
     }
@@ -692,7 +703,8 @@ public sealed class VlcPlayerService : IVlcPlayerService
         long startPositionMs,
         Stopwatch requestSw,
         bool isOnline,
-        IReadOnlyDictionary<string, string>? httpHeaders)
+        IReadOnlyDictionary<string, string>? httpHeaders,
+        int networkCache = 0)
     {
         lock (_seekLock)
         {
@@ -712,7 +724,10 @@ public sealed class VlcPlayerService : IVlcPlayerService
             _logger.LogDebug("[Playback] Stopped previous media in {ElapsedMs}ms before opening new media.", stopSw.ElapsedMilliseconds);
         }
 
+        if (isOnline) _onlineSession = true; // Suppress native URL-bearing diagnostics before constructing media.
+        _onlineMonitor.Reset();
         var media = new Media(session.LibVlc, filePath, isOnline ? FromType.FromLocation : FromType.FromPath);
+        if (isOnline) media.AddOption($":network-caching={networkCache}");
         if (isOnline && httpHeaders != null)
         {
             foreach (var header in httpHeaders)
@@ -739,7 +754,8 @@ public sealed class VlcPlayerService : IVlcPlayerService
         {
             var startSec = startPositionMs / 1000.0;
             media.AddOption($":start-time={startSec:F1}");
-            _logger.LogInformation("[Playback] Configured start-time offset: {Seconds}s for {File}", startSec, Path.GetFileName(filePath));
+            _logger.LogInformation("[Playback] Configured start-time offset: {Seconds}s for {File}", startSec,
+                isOnline ? "online stream" : Path.GetFileName(filePath));
         }
 
         lock (_mediaLock)
@@ -749,6 +765,7 @@ public sealed class VlcPlayerService : IVlcPlayerService
             _currentFilePath = filePath;
             mp.Media = media;
             previousMedia?.Dispose();
+            _onlineSession = isOnline;
         }
 
         // Reset playback rate to 1.0x without acquiring external gates
@@ -761,13 +778,13 @@ public sealed class VlcPlayerService : IVlcPlayerService
             playStarted,
             playSw.ElapsedMilliseconds,
             requestSw.ElapsedMilliseconds,
-            Path.GetFileName(filePath));
+            isOnline ? "online stream" : Path.GetFileName(filePath));
 
         if (!playStarted)
         {
-            _logger.LogError("[Playback] MediaPlayer.Play() returned false for file: {Path}", filePath);
+            _logger.LogError("[Playback] MediaPlayer.Play() returned false for {Media}.", isOnline ? "online stream" : filePath);
             State = PlayerState.Error;
-            PlaybackError?.Invoke("Failed to start playback for this media file.");
+            PlaybackError?.Invoke(isOnline ? OnlineStreamException.Describe(OnlineStreamError.Playback) : "Failed to start playback for this media file.");
             return false;
         }
 
@@ -1285,15 +1302,26 @@ public sealed class VlcPlayerService : IVlcPlayerService
         }
     }
 
+    private void OnBuffering(object? sender, MediaPlayerBufferingEventArgs e)
+    {
+        if (!_onlineSession || State is PlayerState.Paused or PlayerState.Error or PlayerState.Stopped or PlayerState.Ended) return;
+        var buffering = e.Cache < 100;
+        _onlineMonitor.Buffering(buffering);
+        if (buffering) State = PlayerState.Buffering;
+        else if (State == PlayerState.Buffering)
+            State = _onlineMonitor.Snapshot().TimeToPlaying.HasValue ? PlayerState.Playing : PlayerState.Opening;
+    }
+
     private void OnPlaying(object? sender, EventArgs e)
     {
+        if (_onlineSession) _onlineMonitor.Playing();
         if (Interlocked.Exchange(ref _firstPlayingLogged, 1) == 0)
         {
             var elapsedMs = _activeOpenStopwatch?.ElapsedMilliseconds ?? -1;
             _logger.LogInformation(
                 "[Playback] First LibVLC Playing state reached ({ElapsedMs}ms since OpenMedia request) for '{File}'.",
                 elapsedMs,
-                Path.GetFileName(_currentFilePath ?? string.Empty));
+                _onlineSession ? "online stream" : Path.GetFileName(_currentFilePath ?? string.Empty));
         }
 
         State = PlayerState.Playing;
@@ -1318,9 +1346,9 @@ public sealed class VlcPlayerService : IVlcPlayerService
 
     private void OnEncounteredError(object? sender, EventArgs e)
     {
-        _logger.LogWarning("[Playback] LibVLC reported EncounteredError for '{File}'.", _currentFilePath);
+        _logger.LogWarning("[Playback] LibVLC reported EncounteredError for '{File}'.", _onlineSession ? "online stream" : _currentFilePath);
         State = PlayerState.Error;
-        PlaybackError?.Invoke("An error occurred during video decoding.");
+        PlaybackError?.Invoke(_onlineSession ? OnlineStreamException.Describe(OnlineStreamError.Playback) : "An error occurred during video decoding.");
     }
 
     private void OnTimeChanged(object? sender, MediaPlayerTimeChangedEventArgs e)
