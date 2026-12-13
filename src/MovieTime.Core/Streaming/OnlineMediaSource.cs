@@ -15,6 +15,18 @@ public sealed record OnlineMediaSource(
     IReadOnlyDictionary<string, string> HttpHeaders,
     bool IsDirectSource)
 {
+    public OnlineMediaKind Kind { get; init; }
+    public OnlinePlaybackStrategy Strategy => IsDirectSource ? OnlinePlaybackStrategy.Native : OnlinePlaybackStrategy.ExtractedNative;
+    public string Provider { get; init; } = "Direct media";
+    public IReadOnlyList<OnlineQuality> Qualities { get; init; } = Array.Empty<OnlineQuality>();
+    public bool? IsLive { get; init; }
+    public OnlineDownloadCapability DownloadCapability { get; init; }
+    public long? SizeBytes { get; init; }
+    public int? SelectedHeight { get; init; }
+    public bool CanDownload => DownloadCapability != OnlineDownloadCapability.Unavailable;
+    // Do not print record fields containing signed URLs or website-controlled titles.
+    public override string ToString() => $"OnlineMediaSource ({Strategy}, {Kind})";
+
     public static OnlineMediaSource Direct(Uri uri)
     {
         ArgumentNullException.ThrowIfNull(uri);
@@ -26,6 +38,14 @@ public sealed record OnlineMediaSource(
         }
 
         var extension = Path.GetExtension(fileName).TrimStart('.');
-        return new OnlineMediaSource(uri, uri.AbsoluteUri, title, extension, new Dictionary<string, string>(), true);
+        return new OnlineMediaSource(uri, uri.AbsoluteUri, title, extension, new Dictionary<string, string>(), true)
+        {
+            Kind = extension.ToLowerInvariant() switch { "m3u8" => OnlineMediaKind.Hls, "mpd" => OnlineMediaKind.Dash, _ => OnlineMediaKind.Progressive },
+            DownloadCapability = extension.ToLowerInvariant() is "m3u8" or "mpd"
+                ? OnlineDownloadCapability.ExtractedMedia
+                : OnlineMediaService.IsSupportedVideoExtension(extension)
+                    ? OnlineDownloadCapability.ProgressiveFile
+                    : OnlineDownloadCapability.Unavailable
+        };
     }
 }

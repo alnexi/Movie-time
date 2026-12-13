@@ -544,7 +544,7 @@ public sealed partial class MainWindow : Window
 
     private bool TryRouteToOnlinePlaybackWindow(OnlineMediaSource source)
     {
-        var playbackUrl = source.PlaybackUrl;
+        var playbackUrl = source.OriginalUri.AbsoluteUri;
         if (_playbackWindows.TryGet(playbackUrl, out var existingWindow) && existingWindow != null)
         {
             existingWindow.Activate();
@@ -658,7 +658,10 @@ public sealed partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            App.Logger?.LogError(ex, "Failed to open a secondary playback window for '{Path}'.", filePath);
+            if (onlineSource == null)
+                App.Logger?.LogError(ex, "Failed to open a secondary playback window for '{Path}'.", filePath);
+            else
+                App.Logger?.LogWarning("Failed to open a secondary online playback window ({FailureType}).", ex.GetType().Name);
             if (playbackWindow != null)
             {
                 _playbackWindows.Remove(filePath, playbackWindow);

@@ -9,23 +9,20 @@ using MovieTime.Core.Streaming;
 
 namespace MovieTime.App.ViewModels;
 
-/// <summary>
-/// Coordinates user-initiated online source resolution, playback, and explicit downloads.
-/// </summary>
 public sealed class OnlineStreamingViewModel : ObservableObject, IDisposable
 {
-    private readonly IOnlineMediaService _mediaService;
-    private readonly IOnlineMediaDownloadManager _downloadManager;
+    private readonly IOnlineMediaService _discovery;
+    private readonly IOnlineMediaDownloadManager _downloads;
     private readonly IOnlineStreamingDialogService _dialogs;
-    private CancellationTokenSource? _downloadCancellation;
+    private CancellationTokenSource? _operation;
     private string _url = string.Empty;
-    private string _status = "Paste a public HTTP or HTTPS video link to begin.";
-    private string? _errorMessage;
-    private OnlineMediaSource? _currentSource;
-    private bool _isBusy;
-    private double _downloadProgress;
-    private bool _isProgressIndeterminate;
+    private string _status = "Paste a public video or website link to begin.";
+    private string? _error;
+    private OnlineMediaSource? _source;
+    private bool _downloading;
     private bool _disposed;
+    private bool _indeterminate;
+    private double _progress;
 
     public event Action<OnlineMediaSource>? PlaybackRequested;
     public event Action<string>? NavigationRequested;
@@ -33,333 +30,228 @@ public sealed class OnlineStreamingViewModel : ObservableObject, IDisposable
     public string Url
     {
         get => _url;
-        set => SetProperty(ref _url, value);
-    }
-
-    public string Status
-    {
-        get => _status;
-        private set => SetProperty(ref _status, value);
-    }
-
-    public string? ErrorMessage
-    {
-        get => _errorMessage;
-        private set
+        set
         {
-            if (SetProperty(ref _errorMessage, value))
-            {
-                OnPropertyChanged(nameof(HasError));
-            }
+            if (!SetProperty(ref _url, value)) return;
+            if (!_downloading) CancelOperation();
+            SetSource(null);
+            SetError(null);
+            CommandsChanged();
         }
     }
-
-    public bool HasError => !string.IsNullOrWhiteSpace(ErrorMessage);
-
-    public OnlineMediaSource? CurrentSource
+    public string Status { get => _status; private set => SetProperty(ref _status, value); }
+    public string? ErrorMessage => _error;
+    public bool HasError => _error != null;
+    public OnlineMediaSource? CurrentSource => _source;
+    public bool HasCurrentSource => _source != null;
+    public bool IsBusy => _operation != null;
+    public bool CanResolve => !_disposed && !IsBusy;
+    public bool CanPlay => CanResolve && HasCurrentSource;
+    public bool CanDownload => CanResolve && _source?.CanDownload == true;
+    public bool CanOpenWebsite => CanResolve && TryParseSourceUri(Url, out var uri) && uri.Scheme == "https";
+    public bool IsCancelVisible => IsBusy;
+    public bool IsDownloading => _downloading;
+    public string SourceTitle => _source?.Title ?? string.Empty;
+    public string SourceDetails => _source is { } source
+        ? $"{source.Provider}  ·  {source.Format?.ToUpperInvariant() ?? "Video"}  ·  {(source.Kind == OnlineMediaKind.Progressive ? source.SelectedHeight is int h ? $"{h}p selected" : "Native playback" : "Auto quality (LibVLC)")}"
+        : string.Empty;
+    public string SourceQualities => _source is { Qualities.Count: > 0 } source
+        ? "Reported qualities: " + string.Join(", ", source.Qualities.Select(q => q.Label).Distinct().Take(8))
+        : string.Empty;
+    public string DownloadAvailability => _source?.DownloadCapability switch
     {
-        get => _currentSource;
-        private set
-        {
-            if (SetProperty(ref _currentSource, value))
-            {
-                OnPropertyChanged(nameof(HasCurrentSource));
-                OnPropertyChanged(nameof(CanDownload));
-                OnPropertyChanged(nameof(SourceTitle));
-                OnPropertyChanged(nameof(SourceDetails));
-            }
-        }
-    }
-
-    public bool HasCurrentSource => CurrentSource != null;
-    public bool CanDownload => CurrentSource != null && !IsBusy;
-    public string SourceTitle => CurrentSource?.Title ?? string.Empty;
-    public string SourceDetails => CurrentSource == null
-        ? string.Empty
-        : $"{CurrentSource.OriginalUri.Host}  ·  {CurrentSource.Format?.ToUpperInvariant() ?? "Online stream"}";
-
-    public bool IsBusy
-    {
-        get => _isBusy;
-        private set
-        {
-            if (SetProperty(ref _isBusy, value))
-            {
-                OnPropertyChanged(nameof(CanResolve));
-                OnPropertyChanged(nameof(CanDownload));
-                OnPropertyChanged(nameof(IsCancelVisible));
-            }
-        }
-    }
-
-    public bool CanResolve => !IsBusy;
-    public bool IsCancelVisible => _downloadCancellation != null;
-
-    public double DownloadProgress
-    {
-        get => _downloadProgress;
-        private set => SetProperty(ref _downloadProgress, Math.Clamp(value, 0, 100));
-    }
-
-    public bool IsProgressIndeterminate
-    {
-        get => _isProgressIndeterminate;
-        private set => SetProperty(ref _isProgressIndeterminate, value);
-    }
+        OnlineDownloadCapability.ProgressiveFile => "Saves the original file. Save it only if you have permission.",
+        OnlineDownloadCapability.ExtractedMedia => "Saves a copy through the verified extractor. Save it only if you have permission.",
+        _ => "Saving is unavailable for this source."
+    };
+    public double DownloadProgress { get => _progress; private set => SetProperty(ref _progress, Math.Clamp(value, 0, 100)); }
+    public bool IsProgressIndeterminate { get => _indeterminate; private set => SetProperty(ref _indeterminate, value); }
 
     public ICommand BackToHomeCommand { get; }
+    public ICommand DiscoverCommand { get; }
     public ICommand PlayOnlineCommand { get; }
-    public ICommand PlayDirectCommand { get; }
     public ICommand DownloadCommand { get; }
     public ICommand CancelDownloadCommand { get; }
+    public ICommand OpenWebsiteCommand { get; }
 
-    public OnlineStreamingViewModel(
-        IOnlineMediaService mediaService,
-        IOnlineMediaDownloadManager downloadManager,
-        IOnlineStreamingDialogService dialogs)
+    public OnlineStreamingViewModel(IOnlineMediaService discovery, IOnlineMediaDownloadManager downloads, IOnlineStreamingDialogService dialogs)
     {
-        _mediaService = mediaService ?? throw new ArgumentNullException(nameof(mediaService));
-        _downloadManager = downloadManager ?? throw new ArgumentNullException(nameof(downloadManager));
-        _dialogs = dialogs ?? throw new ArgumentNullException(nameof(dialogs));
-
-        BackToHomeCommand = new RelayCommand(() => NavigationRequested?.Invoke("Home"));
-        PlayOnlineCommand = new AsyncRelayCommand(ResolveAndPlayAsync, () => CanResolve);
-        PlayDirectCommand = new RelayCommand(PlayDirect, () => CanResolve);
+        _discovery = discovery;
+        _downloads = downloads;
+        _dialogs = dialogs;
+        BackToHomeCommand = new RelayCommand(() => { CancelOperation(); NavigationRequested?.Invoke("Home"); });
+        DiscoverCommand = new AsyncRelayCommand(() => DiscoverAsync(false), () => CanResolve);
+        PlayOnlineCommand = new AsyncRelayCommand(ResolveAndPlayAsync, () => CanPlay);
         DownloadCommand = new AsyncRelayCommand(DownloadAsync, () => CanDownload);
-        CancelDownloadCommand = new RelayCommand(CancelDownload, () => _downloadCancellation != null);
-    }
-
-    public void PlayDirect()
-    {
-        if (IsBusy || _disposed)
-        {
-            return;
-        }
-
-        ErrorMessage = null;
-        if (!TryParseSourceUri(Url, out var sourceUri))
-        {
-            CurrentSource = null;
-            ErrorMessage = "Enter a valid HTTP or HTTPS URL without embedded login credentials.";
-            Status = "The link could not be used.";
-            return;
-        }
-
-        var source = OnlineMediaSource.Direct(sourceUri);
-        CurrentSource = source;
-        Status = "Opening direct URL in River’s player…";
-        PlaybackRequested?.Invoke(source);
-        Status = "Playing the direct URL. Downloads are available only when you choose Download.";
+        CancelDownloadCommand = new RelayCommand(CancelOperation, () => IsBusy);
+        OpenWebsiteCommand = new AsyncRelayCommand(OpenWebsiteAsync, () => CanOpenWebsite);
     }
 
     public async Task ResolveAndPlayAsync()
     {
-        if (IsBusy || _disposed)
+        if (CanPlay && _source is { IsDirectSource: true } direct)
         {
+            try { Status = "Opening River’s player…"; PlaybackRequested?.Invoke(direct); }
+            catch (Exception) { Fail(OnlineStreamError.Playback); }
             return;
         }
+        // Re-resolve website/CDN URLs on Play; do not cache expiring URLs across opens.
+        await DiscoverAsync(true);
+    }
 
-        ErrorMessage = null;
-        CurrentSource = null;
-        if (!TryParseSourceUri(Url, out var sourceUri))
+    public async Task DiscoverAsync(bool play = false)
+    {
+        if (!CanResolve) return;
+        SetError(null);
+        SetSource(null);
+        if (!TryParseSourceUri(Url, out var uri))
         {
-            ErrorMessage = "Enter a valid HTTP or HTTPS URL without embedded login credentials.";
-            Status = "The link could not be used.";
+            Fail(OnlineStreamError.InvalidUrl);
             return;
         }
-
-        IsBusy = true;
-        Status = "Resolving online video…";
+        using var operation = BeginOperation(false);
         try
         {
-            var source = await _mediaService.ResolveAsync(sourceUri);
-            if (_disposed)
-            {
-                return;
-            }
-
-            CurrentSource = source;
-            Status = "Opening in River’s player…";
-            PlaybackRequested?.Invoke(source);
-            Status = "Playing online. Downloads are available only when you choose Download.";
+            Status = "Discovering video…";
+            var result = await _discovery.ResolveAsync(uri, operation.Token);
+            if (_disposed || operation.IsCancellationRequested) return;
+            SetSource(result);
+            Status = play ? "Opening River’s player…" : "Source ready to play.";
+            if (play) PlaybackRequested?.Invoke(result);
         }
-        catch (Exception ex)
-        {
-            ErrorMessage = ex.Message;
-            Status = "Could not resolve this link.";
-        }
-        finally
-        {
-            IsBusy = false;
-        }
+        catch (OperationCanceledException) when (operation.IsCancellationRequested)
+        { if (!_disposed) Status = "Discovery cancelled."; }
+        catch (OnlineStreamException ex) { if (!_disposed && !operation.IsCancellationRequested) Fail(ex.Code); }
+        catch (Exception) { if (!_disposed && !operation.IsCancellationRequested) Fail(OnlineStreamError.Extractor); }
+        finally { EndOperation(); }
     }
 
     public async Task DownloadAsync()
     {
-        if (CurrentSource == null || IsBusy || _disposed)
-        {
-            return;
-        }
-
-        ErrorMessage = null;
-        var extension = GetSuggestedExtension(CurrentSource);
-        var suggestedName = MakeSafeFileName(CurrentSource.Title, extension);
-        IsBusy = true;
+        var source = _source;
+        if (!CanDownload || source == null) return;
+        SetError(null);
+        using var operation = BeginOperation(true);
+        var token = operation.Token;
         try
         {
-            var destinationPath = await _dialogs.PickDownloadDestinationAsync(suggestedName, extension).ConfigureAwait(true);
-            if (string.IsNullOrWhiteSpace(destinationPath))
+            var extension = ".mp4";
+            if (_source is { DownloadCapability: OnlineDownloadCapability.ProgressiveFile } direct && direct.Format is { Length: > 0 } format)
+            {
+                var candidate = "." + format.TrimStart('.').ToLowerInvariant();
+                if (candidate.Length <= 9 && candidate.Skip(1).All(char.IsAsciiLetterOrDigit)) extension = candidate;
+            }
+            var destination = await _dialogs.PickDownloadDestinationAsync(MakeSafeFileName(source.Title, extension), extension);
+            token.ThrowIfCancellationRequested();
+            if (string.IsNullOrWhiteSpace(destination))
             {
                 Status = "Download cancelled. No media was saved.";
                 return;
             }
-
-            bool replaceExisting = false;
-            if (File.Exists(destinationPath))
+            // Confirm replacement against the final container path, not the name shown in the picker.
+            var final = Path.ChangeExtension(destination, extension);
+            var replaceExisting = File.Exists(final);
+            if (replaceExisting && !await _dialogs.ConfirmReplaceAsync(final))
             {
-                replaceExisting = await _dialogs.ConfirmReplaceAsync(destinationPath).ConfigureAwait(true);
-                if (!replaceExisting)
-                {
-                    Status = "Download cancelled. The existing file was left unchanged.";
-                    return;
-                }
+                Status = "Download cancelled. The existing file was left unchanged.";
+                return;
             }
-
-            _downloadCancellation = new CancellationTokenSource();
-            OnPropertyChanged(nameof(IsCancelVisible));
-            (CancelDownloadCommand as RelayCommand)?.RaiseCanExecuteChanged();
+            token.ThrowIfCancellationRequested();
             DownloadProgress = 0;
             IsProgressIndeterminate = true;
             Status = "Downloading…";
             var progress = new Progress<OnlineMediaDownloadProgress>(item =>
             {
-                if (_disposed)
-                {
-                    return;
-                }
-
-                if (item.Percent.HasValue)
-                {
-                    DownloadProgress = item.Percent.Value;
-                    IsProgressIndeterminate = false;
-                }
-                else
-                {
-                    IsProgressIndeterminate = true;
-                }
-                if (!string.IsNullOrWhiteSpace(item.Status))
-                {
-                    Status = item.Status;
-                }
+                if (_disposed || _operation != operation || token.IsCancellationRequested) return;
+                IsProgressIndeterminate = !item.Percent.HasValue;
+                if (item.Percent is double percent) DownloadProgress = percent;
+                var text = item.Status ?? "Downloading…";
+                if (item.BytesPerSecond is double speed && speed > 0) text += $"  ·  {speed / 1024:F0} KiB/s";
+                if (item.SecondsRemaining is double seconds && seconds is >= 1 and <= 86400)
+                    text += $"  ·  ~{TimeSpan.FromSeconds(seconds):g} remaining";
+                Status = text;
             });
-
-            var savedPath = await _downloadManager.DownloadToAsync(
-                CurrentSource,
-                destinationPath,
-                replaceExisting,
-                progress,
-                _downloadCancellation.Token,
-                _dialogs.ConfirmReplaceAsync);
-            Status = $"Download saved as {Path.GetFileName(savedPath)}.";
+            var saved = await _downloads.DownloadToAsync(source, final, replaceExisting, progress, token);
+            if (!_disposed) Status = $"Download saved as {Path.GetFileName(saved)}.";
         }
-        catch (OperationCanceledException)
-        {
-            Status = "Download cancelled. Partial media was removed.";
-        }
-        catch (Exception ex)
-        {
-            ErrorMessage = ex.Message;
-            Status = "Download failed.";
-        }
-        finally
-        {
-            _downloadCancellation?.Dispose();
-            _downloadCancellation = null;
-            IsProgressIndeterminate = false;
-            IsBusy = false;
-            OnPropertyChanged(nameof(IsCancelVisible));
-            (CancelDownloadCommand as RelayCommand)?.RaiseCanExecuteChanged();
-        }
+        catch (OperationCanceledException) { if (!_disposed) Status = "Download cancelled. No incomplete video was saved to the destination."; }
+        catch (OnlineStreamException ex) { if (!_disposed) Fail(ex.Code, "Download failed."); }
+        catch (Exception) { if (!_disposed) Fail(OnlineStreamError.Storage, "Download failed."); }
+        finally { EndOperation(); }
     }
 
-    public void CancelDownload()
+    private async Task OpenWebsiteAsync()
     {
+        if (!CanOpenWebsite || !TryParseSourceUri(Url, out var uri)) return;
         try
         {
-            _downloadCancellation?.Cancel();
+            if (!await _dialogs.OpenWebsiteAsync(uri) && !_disposed) Fail(OnlineStreamError.Unsupported, "Could not open your browser.");
         }
-        catch (ObjectDisposedException)
-        {
-            // The download completed while the cancel action was being dispatched.
-        }
+        catch (Exception) { if (!_disposed) Fail(OnlineStreamError.Unsupported, "Could not open your browser."); }
     }
 
-    public static bool TryParseSourceUri(string? value, out Uri sourceUri)
+    private CancellationTokenSource BeginOperation(bool download)
     {
-        sourceUri = null!;
-        if (!Uri.TryCreate(value?.Trim(), UriKind.Absolute, out var parsed)
-            || (parsed.Scheme != Uri.UriSchemeHttp && parsed.Scheme != Uri.UriSchemeHttps)
-            || !string.IsNullOrEmpty(parsed.UserInfo))
-        {
-            return false;
-        }
-
-        sourceUri = parsed;
-        return true;
+        _downloading = download;
+        _operation = new CancellationTokenSource();
+        CommandsChanged();
+        return _operation;
     }
 
-    private static string GetSuggestedExtension(OnlineMediaSource source)
+    private void EndOperation()
     {
-        var format = source.Format?.Trim().TrimStart('.');
-        if (format?.Equals("m3u8", StringComparison.OrdinalIgnoreCase) == true ||
-            format?.Equals("mpd", StringComparison.OrdinalIgnoreCase) == true)
-        {
-            return ".mp4";
-        }
-
-        if (string.IsNullOrWhiteSpace(format) || format.Length > 8)
-        {
-            return ".mp4";
-        }
-
-        foreach (var character in format)
-        {
-            if (!char.IsAsciiLetterOrDigit(character))
-            {
-                return ".mp4";
-            }
-        }
-        return "." + format.ToLowerInvariant();
+        _operation = null;
+        _downloading = false;
+        IsProgressIndeterminate = false;
+        if (!_disposed) CommandsChanged();
     }
+
+    private void SetSource(OnlineMediaSource? source)
+    {
+        _source = source;
+        foreach (var property in new[] { nameof(CurrentSource), nameof(HasCurrentSource), nameof(SourceTitle), nameof(SourceDetails), nameof(SourceQualities), nameof(DownloadAvailability) })
+            OnPropertyChanged(property);
+    }
+
+    private void CommandsChanged()
+    {
+        foreach (var property in new[] { nameof(IsBusy), nameof(CanResolve), nameof(CanPlay), nameof(CanDownload), nameof(IsCancelVisible), nameof(IsDownloading), nameof(CanOpenWebsite) })
+            OnPropertyChanged(property);
+        ((AsyncRelayCommand)DiscoverCommand).RaiseCanExecuteChanged();
+        ((AsyncRelayCommand)PlayOnlineCommand).RaiseCanExecuteChanged();
+        ((AsyncRelayCommand)DownloadCommand).RaiseCanExecuteChanged();
+        ((AsyncRelayCommand)OpenWebsiteCommand).RaiseCanExecuteChanged();
+        ((RelayCommand)CancelDownloadCommand).RaiseCanExecuteChanged();
+    }
+
+    private void SetError(string? error)
+    {
+        if (SetProperty(ref _error, error, nameof(ErrorMessage))) OnPropertyChanged(nameof(HasError));
+    }
+
+    private void Fail(OnlineStreamError code, string status = "The link could not be used.")
+    {
+        SetError(OnlineStreamException.Describe(code));
+        Status = status;
+    }
+
+    public void CancelOperation() => _operation?.Cancel();
+    public void CancelDownload() => CancelOperation();
+    public static bool TryParseSourceUri(string? value, out Uri uri) => OnlineAddressPolicy.TryParse(value, out uri);
 
     private static string MakeSafeFileName(string title, string extension)
     {
-        var invalidCharacters = Path.GetInvalidFileNameChars();
-        var safeTitle = string.Join("", title.Trim().Select(character =>
-            Array.IndexOf(invalidCharacters, character) >= 0 || char.IsControl(character) ? "_" : character.ToString())).Trim(' ', '.');
-        if (string.IsNullOrWhiteSpace(safeTitle))
-        {
-            safeTitle = "online-video";
-        }
-
-        const int maxTitleLength = 120;
-        if (safeTitle.Length > maxTitleLength)
-        {
-            safeTitle = safeTitle[..maxTitleLength];
-        }
-        return safeTitle + extension;
+        var name = new string(title.Select(c => "<>:\"/\\|?*".Contains(c) || char.IsControl(c) ? '_' : c).Take(120).ToArray()).Trim(' ', '.');
+        if (string.IsNullOrWhiteSpace(name)) name = "video";
+        return "River - " + name + extension;
     }
 
     public void Dispose()
     {
-        if (_disposed)
-        {
-            return;
-        }
+        if (_disposed) return;
         _disposed = true;
-        _downloadCancellation?.Cancel();
-        _downloadCancellation?.Dispose();
-        _downloadCancellation = null;
-        OnPropertyChanged(nameof(IsCancelVisible));
+        CancelOperation();
+        _source = null;
+        _url = string.Empty;
     }
 }

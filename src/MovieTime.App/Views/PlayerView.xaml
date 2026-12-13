@@ -1269,6 +1269,9 @@
                     <StackPanel Spacing="14">
                         <!-- Technical Metadata -->
                     <StackPanel Spacing="8">
+                        <TextBlock Text="{x:Bind ViewModel.OnlinePlaybackDetails, Mode=OneWay}"
+                                   Visibility="{x:Bind ViewModel.IsOnlinePlayback, Mode=OneWay}"
+                                   TextWrapping="Wrap" FontSize="12" Foreground="#C0C0C8" />
                         <Grid>
                             <TextBlock Text="Title" FontSize="11" Foreground="#8E8E93" />
                             <TextBlock Text="{x:Bind ViewModel.MovieTitle, Mode=OneWay}" FontSize="12" FontWeight="SemiBold" Foreground="#FFFFFF" HorizontalAlignment="Right" />

@@ -12,55 +12,75 @@ public sealed class OnlineStreamingViewModelTests
     [Theory]
     [InlineData("file:///C:/video.mp4")]
     [InlineData("https://user:password@example.com/video.mp4")]
+    [InlineData("https://127.0.0.1/video.mp4")]
+    [InlineData("https://router.local/video.mp4")]
     [InlineData("not a url")]
-    public async Task ResolveAndPlayAsync_RejectsInvalidOrCredentialBearingLinks(string link)
+    [InlineData("")]
+    public async Task DiscoverAsync_RejectsInvalidOrNonPublicLinks(string link)
     {
         var media = new FakeMediaService();
         using var viewModel = CreateViewModel(media, new FakeDownloadManager(), new FakeDialogs());
         viewModel.Url = link;
 
-        await viewModel.ResolveAndPlayAsync();
+        await viewModel.DiscoverAsync();
 
         Assert.Equal(0, media.ResolveCalls);
         Assert.Null(viewModel.CurrentSource);
         Assert.True(viewModel.HasError);
+        Assert.False(viewModel.CanPlay);
+        Assert.False(viewModel.CanDownload);
     }
 
     [Fact]
-    public void PlayDirect_StreamsExtensionlessUrlWithoutWebsiteResolution()
+    public async Task DiscoverAsync_ShowsSourceWithoutStartingPlayback()
     {
         var media = new FakeMediaService();
         using var viewModel = CreateViewModel(media, new FakeDownloadManager(), new FakeDialogs());
-        viewModel.Url = "https://cdn.example/live/channel";
-        OnlineMediaSource? playedSource = null;
-        viewModel.PlaybackRequested += source => playedSource = source;
+        viewModel.Url = "https://www.youtube.com/watch?v=example";
+        var played = 0;
+        viewModel.PlaybackRequested += _ => played++;
 
-        Assert.True(viewModel.PlayDirectCommand.CanExecute(null));
-        viewModel.PlayDirectCommand.Execute(null);
+        await viewModel.DiscoverAsync();
 
-        Assert.Equal(0, media.ResolveCalls);
-        Assert.NotNull(playedSource);
-        Assert.True(playedSource.IsDirectSource);
-        Assert.Equal("https://cdn.example/live/channel", playedSource.PlaybackUrl);
-        Assert.Same(playedSource, viewModel.CurrentSource);
+        Assert.Equal(1, media.ResolveCalls);
+        Assert.Equal(0, played);
+        Assert.True(viewModel.HasCurrentSource);
+        Assert.True(viewModel.CanPlay);
+        Assert.Same(media.ResolvedSource, viewModel.CurrentSource);
     }
 
     [Fact]
-    public async Task ResolveAndPlayAsync_ResolvesOnlyAfterExplicitPlayAction()
+    public async Task PlayOnlineCommand_OpensPreviouslyDiscoveredSourceInRiverPlayer()
     {
         var media = new FakeMediaService();
         using var viewModel = CreateViewModel(media, new FakeDownloadManager(), new FakeDialogs());
         viewModel.Url = "https://www.youtube.com/watch?v=example";
         OnlineMediaSource? playedSource = null;
         viewModel.PlaybackRequested += source => playedSource = source;
+        await viewModel.DiscoverAsync();
 
-        Assert.Equal(0, media.ResolveCalls);
+        viewModel.PlayOnlineCommand.Execute(null);
+
+        Assert.Equal(1, media.ResolveCalls);
+        Assert.Same(media.ResolvedSource, playedSource);
+    }
+
+    [Fact]
+    public async Task ResolveAndPlayAsync_ReopensDirectSourceWithoutWebsiteResolution()
+    {
+        var media = new FakeMediaService();
+        var dialogs = new FakeDialogs { DestinationPath = Path.Combine(Path.GetTempPath(), "river-direct.mp4") };
+        using var viewModel = CreateViewModel(media, new FakeDownloadManager(), dialogs);
+        viewModel.Url = "https://cdn.example/movie.mp4";
+        OnlineMediaSource? playedSource = null;
+        viewModel.PlaybackRequested += source => playedSource = source;
+        await viewModel.DiscoverAsync();
+
         await viewModel.ResolveAndPlayAsync();
 
         Assert.Equal(1, media.ResolveCalls);
-        Assert.NotNull(playedSource);
-        Assert.Same(media.ResolvedSource, viewModel.CurrentSource);
-        Assert.False(viewModel.HasError);
+        Assert.Same(media.ResolvedSource, playedSource);
+        Assert.True(viewModel.CanDownload);
     }
 
     [Fact]
@@ -71,7 +91,7 @@ public sealed class OnlineStreamingViewModelTests
         var dialogs = new FakeDialogs { DestinationPath = Path.Combine(Path.GetTempPath(), "river-output.mp4") };
         using var viewModel = CreateViewModel(media, downloads, dialogs);
         viewModel.Url = "https://cdn.example/movie.mp4";
-        await viewModel.ResolveAndPlayAsync();
+        await viewModel.DiscoverAsync();
 
         Assert.Equal(0, downloads.DownloadCalls);
         await viewModel.DownloadAsync();
@@ -80,10 +100,12 @@ public sealed class OnlineStreamingViewModelTests
         Assert.Equal(dialogs.DestinationPath, downloads.DestinationPath);
         Assert.False(downloads.ReplaceExistingConfirmed);
         Assert.Equal(1, dialogs.PickerCalls);
+        Assert.EndsWith(".mp4", dialogs.SuggestedFileName);
+        Assert.Equal(".mp4", dialogs.SuggestedExtension);
     }
 
     [Fact]
-    public async Task DownloadAsync_SuggestsVideoFileExtensionForManifestSources()
+    public async Task DownloadAsync_SuggestsVideoContainerForExtractedAndManifestSources()
     {
         var media = new FakeMediaService
         {
@@ -92,11 +114,29 @@ public sealed class OnlineStreamingViewModelTests
         var dialogs = new FakeDialogs { DestinationPath = Path.Combine(Path.GetTempPath(), "river-manifest.mp4") };
         using var viewModel = CreateViewModel(media, new FakeDownloadManager(), dialogs);
         viewModel.Url = "https://cdn.example/live/index.m3u8";
-        await viewModel.ResolveAndPlayAsync();
+        await viewModel.DiscoverAsync();
+
+        Assert.True(viewModel.CanDownload);
         await viewModel.DownloadAsync();
 
         Assert.Equal(".mp4", dialogs.SuggestedExtension);
         Assert.EndsWith(".mp4", dialogs.SuggestedFileName);
+    }
+
+    [Fact]
+    public async Task DownloadAsync_SuggestsOriginalContainerForProgressiveSource()
+    {
+        var media = new FakeMediaService
+        {
+            ResolvedSource = OnlineMediaSource.Direct(new Uri("https://cdn.example/movie.webm?token=1"))
+        };
+        var dialogs = new FakeDialogs { DestinationPath = Path.Combine(Path.GetTempPath(), "river-output.webm") };
+        using var viewModel = CreateViewModel(media, new FakeDownloadManager(), dialogs);
+        viewModel.Url = "https://cdn.example/movie.webm?token=1";
+        await viewModel.DiscoverAsync();
+        await viewModel.DownloadAsync();
+
+        Assert.Equal(".webm", dialogs.SuggestedExtension);
     }
 
     [Fact]
@@ -110,7 +150,7 @@ public sealed class OnlineStreamingViewModelTests
             var dialogs = new FakeDialogs { DestinationPath = destination, ConfirmReplacement = false };
             using var viewModel = CreateViewModel(new FakeMediaService(), downloads, dialogs);
             viewModel.Url = "https://cdn.example/movie.mp4";
-            await viewModel.ResolveAndPlayAsync();
+            await viewModel.DiscoverAsync();
 
             await viewModel.DownloadAsync();
 
@@ -135,7 +175,7 @@ public sealed class OnlineStreamingViewModelTests
             var dialogs = new FakeDialogs { DestinationPath = destination, ConfirmReplacement = true };
             using var viewModel = CreateViewModel(new FakeMediaService(), downloads, dialogs);
             viewModel.Url = "https://cdn.example/movie.mp4";
-            await viewModel.ResolveAndPlayAsync();
+            await viewModel.DiscoverAsync();
 
             await viewModel.DownloadAsync();
 
@@ -149,22 +189,38 @@ public sealed class OnlineStreamingViewModelTests
     }
 
     [Fact]
-    public async Task DownloadAsync_CanBeCanceledAndReportsPartialCleanup()
+    public async Task DownloadAsync_CanBeCanceledAndReportsNoPartialSavedMedia()
     {
         var downloads = new FakeDownloadManager { WaitForCancellation = true };
         var dialogs = new FakeDialogs { DestinationPath = Path.Combine(Path.GetTempPath(), "river-canceled.mp4") };
         using var viewModel = CreateViewModel(new FakeMediaService(), downloads, dialogs);
         viewModel.Url = "https://cdn.example/movie.mp4";
-        await viewModel.ResolveAndPlayAsync();
+        await viewModel.DiscoverAsync();
 
         var downloadTask = viewModel.DownloadAsync();
         await downloads.DownloadStarted.Task;
         Assert.True(viewModel.IsCancelVisible);
-        viewModel.CancelDownload();
+        viewModel.CancelOperation();
         await downloadTask;
 
-        Assert.Contains("Partial media was removed", viewModel.Status);
+        Assert.Contains("No incomplete video was saved", viewModel.Status);
         Assert.False(viewModel.IsCancelVisible);
+    }
+
+    [Fact]
+    public async Task ChangingUrl_ClearsPreviousSourceAndError()
+    {
+        var media = new FakeMediaService();
+        using var viewModel = CreateViewModel(media, new FakeDownloadManager(), new FakeDialogs());
+        viewModel.Url = "https://cdn.example/movie.mp4";
+        await viewModel.DiscoverAsync();
+        Assert.True(viewModel.HasCurrentSource);
+
+        viewModel.Url = "https://cdn.example/other.mp4";
+
+        Assert.False(viewModel.HasCurrentSource);
+        Assert.False(viewModel.HasError);
+        Assert.False(viewModel.CanPlay);
     }
 
     [Theory]
@@ -172,15 +228,13 @@ public sealed class OnlineStreamingViewModelTests
     [InlineData("https://example.com/page", true)]
     [InlineData("file:///movie.mp4", false)]
     [InlineData("https://user:pass@example.com/movie.mp4", false)]
-    public void TryParseSourceUri_OnlyAcceptsCredentialFreeHttpAndHttps(string input, bool expected)
+    public void TryParseSourceUri_OnlyAcceptsCredentialFreePublicHttpAndHttps(string input, bool expected)
     {
         Assert.Equal(expected, OnlineStreamingViewModel.TryParseSourceUri(input, out _));
     }
 
     private static OnlineStreamingViewModel CreateViewModel(
-        FakeMediaService media,
-        FakeDownloadManager downloads,
-        FakeDialogs dialogs) => new(media, downloads, dialogs);
+        FakeMediaService media, FakeDownloadManager downloads, FakeDialogs dialogs) => new(media, downloads, dialogs);
 
     private sealed class FakeMediaService : IOnlineMediaService
     {
@@ -193,11 +247,8 @@ public sealed class OnlineStreamingViewModelTests
             return Task.FromResult(ResolvedSource);
         }
 
-        public Task<string> DownloadAsync(
-            OnlineMediaSource source,
-            string stagingDirectory,
-            IProgress<OnlineMediaDownloadProgress>? progress = null,
-            CancellationToken cancellationToken = default) =>
+        public Task<string> DownloadAsync(OnlineMediaSource source, string stagingDirectory,
+            IProgress<OnlineMediaDownloadProgress>? progress = null, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
     }
 
@@ -234,6 +285,8 @@ public sealed class OnlineStreamingViewModelTests
     {
         public string? DestinationPath { get; init; }
         public bool ConfirmReplacement { get; init; }
+        public bool OpenWebsiteResult { get; init; } = true;
+        public Uri? OpenedUri { get; private set; }
         public string? SuggestedFileName { get; private set; }
         public string? SuggestedExtension { get; private set; }
         public int PickerCalls { get; private set; }
@@ -251,6 +304,12 @@ public sealed class OnlineStreamingViewModelTests
         {
             ConfirmationCalls++;
             return Task.FromResult(ConfirmReplacement);
+        }
+
+        public Task<bool> OpenWebsiteAsync(Uri uri)
+        {
+            OpenedUri = uri;
+            return Task.FromResult(OpenWebsiteResult);
         }
     }
 }

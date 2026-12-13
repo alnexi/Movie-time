@@ -37,6 +37,12 @@ public sealed class WinUiOnlineStreamingDialogService : IOnlineStreamingDialogSe
         return file?.Path;
     }
 
+    public async Task<bool> OpenWebsiteAsync(Uri uri)
+    {
+        if (uri.Scheme != "https" || !MovieTime.Core.Streaming.OnlineAddressPolicy.IsWebAddress(uri)) return false;
+        return await Windows.System.Launcher.LaunchUriAsync(uri);
+    }
+
     public async Task<bool> ConfirmReplaceAsync(string destinationPath)
     {
         if (App.Current.MainWindow?.Content is not FrameworkElement root)

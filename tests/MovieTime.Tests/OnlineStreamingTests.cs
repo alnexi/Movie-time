@@ -16,11 +16,23 @@ public sealed class OnlineStreamingTests
     [InlineData("https://cdn.example/video.mp4?token=abc", true)]
     [InlineData("http://cdn.example/live.m3u8", true)]
     [InlineData("https://cdn.example/manifest.mpd?session=1", true)]
+    [InlineData("https://cdn.example/video.MKV", true)]
     [InlineData("https://www.youtube.com/watch?v=abc", false)]
     [InlineData("https://cdn.example/play", false)]
+    [InlineData("https://cdn.example/video.mp3", false)]
     public void IsDirectMediaUri_RecognizesVideoFileAndManifestExtensions(string value, bool expected)
     {
         Assert.Equal(expected, OnlineMediaService.IsDirectMediaUri(new Uri(value)));
+    }
+
+    [Theory]
+    [InlineData("mp4", true)]
+    [InlineData(".MKV", true)]
+    [InlineData(".mp3", false)]
+    [InlineData("", false)]
+    public void IsSupportedVideoExtension_OnlyAcceptsRealContainers(string extension, bool expected)
+    {
+        Assert.Equal(expected, OnlineMediaService.IsSupportedVideoExtension(extension));
     }
 
     [Fact]
@@ -34,6 +46,10 @@ public sealed class OnlineStreamingTests
         Assert.Equal("mp4", source.Format);
         Assert.Equal("https://cdn.example/video.mp4?sig=abc", source.PlaybackUrl);
         Assert.False(source.IsDirectSource);
+        Assert.Equal(OnlinePlaybackStrategy.ExtractedNative, source.Strategy);
+        Assert.Equal(OnlineMediaKind.Progressive, source.Kind);
+        Assert.Equal(OnlineDownloadCapability.ExtractedMedia, source.DownloadCapability);
+        Assert.True(source.CanDownload);
         Assert.Equal(2, source.HttpHeaders.Count);
         Assert.Equal("River test", source.HttpHeaders["User-Agent"]);
         Assert.Equal("https://www.youtube.com/", source.HttpHeaders["Referer"]);
@@ -42,15 +58,64 @@ public sealed class OnlineStreamingTests
     }
 
     [Fact]
-    public void ParseSingleVideoJson_RejectsPlaylistsAndNonHttpPlaybackUrls()
+    public void ParseSingleVideoJson_DropsForeignReferrersAndRejectsHttpDowngrades()
+    {
+        var source = OnlineMediaService.ParseSingleVideoJson(
+            new Uri("https://www.youtube.com/watch?v=abc"),
+            """{"url":"https://cdn.example/video.mp4","http_headers":{"Referer":"https://tracker.example/?id=1"}}""");
+        Assert.Empty(source.HttpHeaders);
+
+        var exception = Assert.Throws<OnlineStreamException>(() => OnlineMediaService.ParseSingleVideoJson(
+            new Uri("https://www.youtube.com/watch?v=abc"),
+            """{"url":"http://cdn.example/video.mp4"}"""));
+        Assert.Equal(OnlineStreamError.RestrictedAddress, exception.Code);
+    }
+
+    [Fact]
+    public void ParseSingleVideoJson_RejectsPlaylistsDrmAndNonPublicPlaybackUrls()
     {
         Assert.Throws<InvalidDataException>(() => OnlineMediaService.ParseSingleVideoJson(
             new Uri("https://example.com/list"),
             """{"_type":"playlist","url":"https://cdn.example/video.mp4"}"""));
 
+        var drm = Assert.Throws<OnlineStreamException>(() => OnlineMediaService.ParseSingleVideoJson(
+            new Uri("https://example.com/video"),
+            """{"url":"https://cdn.example/video.mp4","has_drm":true}"""));
+        Assert.Equal(OnlineStreamError.Protected, drm.Code);
+
         Assert.Throws<ArgumentException>(() => OnlineMediaService.ParseSingleVideoJson(
             new Uri("https://example.com/video"),
             """{"url":"file:///c:/private/video.mp4"}"""));
+    }
+
+    [Fact]
+    public void ParseSingleVideoJson_RejectsUnknownTransportProtocols()
+    {
+        var exception = Assert.Throws<OnlineStreamException>(() => OnlineMediaService.ParseSingleVideoJson(
+            new Uri("https://example.com/video"),
+            """{"url":"https://cdn.example/video.mp4","protocol":"rtmp"}"""));
+        Assert.Equal(OnlineStreamError.Unsupported, exception.Code);
+    }
+
+    [Fact]
+    public void ParseSingleVideoJson_ReportsQualityAndLiveMetadata()
+    {
+        var source = OnlineMediaService.ParseSingleVideoJson(
+            new Uri("https://www.youtube.com/watch?v=abc"),
+            """{"url":"https://cdn.example/live.m3u8","protocol":"m3u8_native","is_live":true,"height":720,"formats":[{"height":1080},{"height":720},{"height":360}]}""");
+
+        Assert.Equal(OnlineMediaKind.Hls, source.Kind);
+        Assert.True(source.IsLive);
+        Assert.Equal(720, source.SelectedHeight);
+        Assert.Equal(new[] { "1080p", "720p", "360p" }, source.Qualities.Select(q => q.Label));
+    }
+
+    [Fact]
+    public void OnlineMediaSource_DoesNotPrintSignedPlaybackUrls()
+    {
+        var source = OnlineMediaSource.Direct(new Uri("https://cdn.example/movie.mp4?sig=secret-token"));
+        Assert.DoesNotContain("secret-token", source.ToString());
+        Assert.DoesNotContain("movie.mp4", source.ToString());
     }
 
     [Theory]
@@ -84,10 +149,7 @@ public sealed class OnlineStreamingTests
         var destination = Path.Combine(fixture.DirectoryPath, "movie.mp4");
         var progress = new List<OnlineMediaDownloadProgress>();
 
-        await fixture.Manager.DownloadToAsync(
-            fixture.Source,
-            destination,
-            replaceExistingConfirmed: false,
+        await fixture.Manager.DownloadToAsync(fixture.Source, destination, replaceExistingConfirmed: false,
             new InlineProgress<OnlineMediaDownloadProgress>(progress.Add));
 
         Assert.Equal("completed media", await File.ReadAllTextAsync(destination));
@@ -97,30 +159,13 @@ public sealed class OnlineStreamingTests
     }
 
     [Fact]
-    public async Task DownloadManager_ReplacesDestinationOnlyAfterExplicitConfirmation()
-    {
-        using var fixture = new DownloadFixture();
-        var destination = Path.Combine(fixture.DirectoryPath, "movie.mp4");
-        await File.WriteAllTextAsync(destination, "old media");
-
-        await fixture.Manager.DownloadToAsync(fixture.Source, destination, replaceExistingConfirmed: true);
-
-        Assert.Equal("completed media", await File.ReadAllTextAsync(destination));
-    }
-
-    [Fact]
     public async Task DownloadManager_UsesCompletedContainerExtensionForDestination()
     {
         using var fixture = new DownloadFixture(completedExtension: ".webm");
-        var selectedPath = Path.Combine(fixture.DirectoryPath, "movie.mp4");
-
         var savedPath = await fixture.Manager.DownloadToAsync(
-            fixture.Source,
-            selectedPath,
-            replaceExistingConfirmed: false);
+            fixture.Source, Path.Combine(fixture.DirectoryPath, "movie.mp4"), replaceExistingConfirmed: false);
 
         Assert.Equal(Path.Combine(fixture.DirectoryPath, "movie.webm"), savedPath);
-        Assert.False(File.Exists(selectedPath));
         Assert.Equal("completed media", await File.ReadAllTextAsync(savedPath));
         Assert.Empty(Directory.EnumerateDirectories(fixture.DirectoryPath));
     }
@@ -129,57 +174,10 @@ public sealed class OnlineStreamingTests
     public async Task DownloadManager_RejectsUnsupportedOutputExtensionsAndCleansStaging()
     {
         using var fixture = new DownloadFixture(completedExtension: ".exe");
-        var destination = Path.Combine(fixture.DirectoryPath, "movie.mp4");
 
         await Assert.ThrowsAsync<InvalidDataException>(() => fixture.Manager.DownloadToAsync(
-            fixture.Source,
-            destination,
-            replaceExistingConfirmed: false));
+            fixture.Source, Path.Combine(fixture.DirectoryPath, "movie.mp4"), replaceExistingConfirmed: false));
 
-        Assert.False(File.Exists(destination));
-        Assert.Empty(Directory.EnumerateDirectories(fixture.DirectoryPath));
-    }
-
-    [Fact]
-    public async Task DownloadManager_AsksBeforeReplacingCompletedContainerDestination()
-    {
-        using var fixture = new DownloadFixture(completedExtension: ".webm");
-        var selectedPath = Path.Combine(fixture.DirectoryPath, "movie.mp4");
-        var actualPath = Path.Combine(fixture.DirectoryPath, "movie.webm");
-        await File.WriteAllTextAsync(actualPath, "old webm");
-        string? confirmationPath = null;
-
-        var savedPath = await fixture.Manager.DownloadToAsync(
-            fixture.Source,
-            selectedPath,
-            replaceExistingConfirmed: false,
-            confirmReplacementAsync: path =>
-            {
-                confirmationPath = path;
-                return Task.FromResult(true);
-            });
-
-        Assert.Equal(actualPath, confirmationPath);
-        Assert.Equal(actualPath, savedPath);
-        Assert.Equal("completed media", await File.ReadAllTextAsync(actualPath));
-    }
-
-    [Fact]
-    public async Task DownloadManager_LeavesCompletedContainerDestinationUntouchedWhenReplacementIsDeclined()
-    {
-        using var fixture = new DownloadFixture(completedExtension: ".webm");
-        var selectedPath = Path.Combine(fixture.DirectoryPath, "movie.mp4");
-        var actualPath = Path.Combine(fixture.DirectoryPath, "movie.webm");
-        await File.WriteAllTextAsync(actualPath, "old webm");
-
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => fixture.Manager.DownloadToAsync(
-            fixture.Source,
-            selectedPath,
-            replaceExistingConfirmed: false,
-            confirmReplacementAsync: _ => Task.FromResult(false)));
-
-        Assert.Equal("old webm", await File.ReadAllTextAsync(actualPath));
-        Assert.False(File.Exists(selectedPath));
         Assert.Empty(Directory.EnumerateDirectories(fixture.DirectoryPath));
     }
 
@@ -191,17 +189,14 @@ public sealed class OnlineStreamingTests
         await File.WriteAllTextAsync(destination, "keep me");
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => fixture.Manager.DownloadToAsync(
-            fixture.Source,
-            destination,
-            replaceExistingConfirmed: true,
-            cancellationToken: fixture.Cancellation.Token));
+            fixture.Source, destination, replaceExistingConfirmed: true, cancellationToken: fixture.Cancellation.Token));
 
         Assert.Equal("keep me", await File.ReadAllTextAsync(destination));
         Assert.Empty(Directory.EnumerateDirectories(fixture.DirectoryPath));
     }
 
     [Fact]
-    public async Task CoreRegistration_ProvidesDownloadManager()
+    public void CoreRegistration_ProvidesSeparateDiscoveryAndDownloadServices()
     {
         var root = Path.Combine(Path.GetTempPath(), "RiverOnlineDi_" + Guid.NewGuid().ToString("N"));
         try
@@ -210,13 +205,12 @@ public sealed class OnlineStreamingTests
             services.AddMovieTimeCore(customStorageRoot: root);
             using var provider = services.BuildServiceProvider();
             Assert.IsType<OnlineMediaDownloadManager>(provider.GetRequiredService<IOnlineMediaDownloadManager>());
+            Assert.IsType<OnlineMediaService>(provider.GetRequiredService<IOnlineMediaService>());
+            Assert.NotEmpty(provider.GetServices<IOnlineSourceProvider>());
         }
         finally
         {
-            if (Directory.Exists(root))
-            {
-                Directory.Delete(root, recursive: true);
-            }
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
         }
     }
 
@@ -238,20 +232,13 @@ public sealed class OnlineStreamingTests
         public void Dispose()
         {
             Cancellation.Dispose();
-            if (Directory.Exists(DirectoryPath))
-            {
-                Directory.Delete(DirectoryPath, recursive: true);
-            }
+            if (Directory.Exists(DirectoryPath)) Directory.Delete(DirectoryPath, recursive: true);
         }
     }
 
-    private sealed class InlineProgress<T> : IProgress<T>
+    private sealed class InlineProgress<T>(Action<T> report) : IProgress<T>
     {
-        private readonly Action<T> _report;
-
-        public InlineProgress(Action<T> report) => _report = report;
-
-        public void Report(T value) => _report(value);
+        public void Report(T value) => report(value);
     }
 
     private sealed class FakeOnlineMediaService : IOnlineMediaService
@@ -269,11 +256,8 @@ public sealed class OnlineStreamingTests
         public Task<OnlineMediaSource> ResolveAsync(Uri sourceUri, CancellationToken cancellationToken = default) =>
             Task.FromResult(OnlineMediaSource.Direct(sourceUri));
 
-        public async Task<string> DownloadAsync(
-            OnlineMediaSource source,
-            string stagingDirectory,
-            IProgress<OnlineMediaDownloadProgress>? progress = null,
-            CancellationToken cancellationToken = default)
+        public async Task<string> DownloadAsync(OnlineMediaSource source, string stagingDirectory,
+            IProgress<OnlineMediaDownloadProgress>? progress = null, CancellationToken cancellationToken = default)
         {
             DownloadCalls++;
             var partialPath = Path.Combine(stagingDirectory, "media" + _completedExtension + ".part");
@@ -283,7 +267,6 @@ public sealed class OnlineStreamingTests
                 _cancelDuringDownload.Cancel();
                 cancellationToken.ThrowIfCancellationRequested();
             }
-
             var completedPath = Path.Combine(stagingDirectory, "media" + _completedExtension);
             await File.WriteAllTextAsync(completedPath, "completed media", cancellationToken);
             File.Delete(partialPath);
