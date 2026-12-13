@@ -87,7 +87,21 @@ public sealed class OnlineMediaService(
             }
             catch (OnlineStreamException ex) when (ex.Code is OnlineStreamError.NotFound or OnlineStreamError.Manifest or OnlineStreamError.Unsupported) { }
         }
-        throw new OnlineStreamException(OnlineStreamError.Unsupported);
+        return await DiscoverWithExtractorAsync(uri, token).ConfigureAwait(false);
+    }
+
+    // Generic extractor fallback for public sites that River has no dedicated adapter for.
+    private async Task<OnlineMediaSource> DiscoverWithExtractorAsync(Uri uri, CancellationToken token)
+    {
+        try
+        {
+            var json = await extractor.InspectAsync(uri, "default", token).ConfigureAwait(false);
+            return WebsiteSourceProvider.Parse(uri, json) with { Provider = "Website extractor" };
+        }
+        catch (Exception ex) when (ex is InvalidDataException or ArgumentException)
+        {
+            throw new OnlineStreamException(OnlineStreamError.Extractor);
+        }
     }
 
     private async Task<OnlineMediaSource> PrepareDirectAsync(OnlineMediaProbe.Result detected, CancellationToken token)
