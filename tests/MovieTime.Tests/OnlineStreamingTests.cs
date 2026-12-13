@@ -48,7 +48,8 @@ public sealed class OnlineStreamingTests
         Assert.False(source.IsDirectSource);
         Assert.Equal(OnlinePlaybackStrategy.ExtractedNative, source.Strategy);
         Assert.Equal(OnlineMediaKind.Progressive, source.Kind);
-        Assert.False(source.CanDownload);
+        Assert.Equal(OnlineDownloadCapability.ExtractedMedia, source.DownloadCapability);
+        Assert.True(source.CanDownload);
         Assert.Equal(2, source.HttpHeaders.Count);
         Assert.Equal("River test", source.HttpHeaders["User-Agent"]);
         Assert.Equal("https://www.youtube.com/", source.HttpHeaders["Referer"]);
