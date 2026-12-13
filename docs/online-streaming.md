@@ -1,6 +1,6 @@
-# River Online Streaming Engine (2.0.1 Beta 1)
+# River Online Streaming Engine (2.0.1)
 
-River's online streaming support is an opt-in subsystem inside a platform-agnostic core. This document
+River's online streaming support is an optional subsystem inside a platform-agnostic core. This document
 describes what the engine does, what it refuses to do, and what has actually been verified.
 
 ## Layered design
@@ -101,4 +101,4 @@ Status reflects what was actually verified. A resolved URL is not the same as ve
 - No DRM, key extraction, decryption, paywall or sign-in bypass. Protected sources are reported as protected.
 - No embedded browser: sites that require their own player are opened externally, by the user's choice.
 - Quality metrics are limited to what LibVLC exposes; resolution changes and dropped frames are not invented.
-- Native Windows visual and playback verification of this beta is still a manual step.
+- Native Windows visual and playback verification of this release is still a manual step.

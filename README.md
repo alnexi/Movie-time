@@ -12,7 +12,7 @@
   <a href="https://github.com/alnexi/Movie-time"><img src="https://img.shields.io/badge/Windows-10%20%7C%2011%20(x64)-0078D7?logo=windows" alt="Windows 10 and 11 x64" /></a>
   <a href="https://dotnet.microsoft.com/"><img src="https://img.shields.io/badge/.NET-10.0%20LTS%20(x64)-512BD4?logo=dotnet" alt=".NET 10" /></a>
   <a href="https://learn.microsoft.com/en-us/windows/apps/winui/winui3/"><img src="https://img.shields.io/badge/WinUI%203-Windows%20App%20SDK%201.7-0078D7" alt="WinUI 3" /></a>
-  <a href="https://github.com/alnexi/Movie-time/releases/tag/v2.0.1-beta.1"><img src="https://img.shields.io/badge/Developer%20Beta-v2.0.1--beta.1-blue" alt="Developer Beta v2.0.1-beta.1" /></a>
+  <a href="https://github.com/alnexi/Movie-time/releases/tag/v2.0.1"><img src="https://img.shields.io/badge/Release-v2.0.1-blue" alt="Release v2.0.1" /></a>
   <a href="https://github.com/alnexi/Movie-time/actions/workflows/windows-ci.yml"><img src="https://img.shields.io/badge/Automated%20Tests-Windows%20CI-brightgreen" alt="Windows CI tests" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT License" /></a>
 </p>
@@ -65,8 +65,8 @@ River’s library and watch history remain local. There are no cloud accounts, s
   - `F` / `Alt+Enter`: Toggle edge-to-edge fullscreen
   - `Esc`: Exit player and return to media details
 
-#### Optional Online Streaming (Developer Beta)
-- Play direct HTTP/HTTPS video URLs, HLS (`.m3u8`) and DASH (`.mpd`) manifests, or supported public website links, then decide whether to play or save. The engine is documented in [`docs/online-streaming.md`](docs/online-streaming.md).
+#### Online Streaming
+- Online Streaming is optional and never required for local playback. Play direct HTTP/HTTPS video URLs, HLS (`.m3u8`) and DASH (`.mpd`) manifests, or supported public website links, then decide whether to play or save. The engine is documented in [`docs/online-streaming.md`](docs/online-streaming.md).
 - Discovery is a pipeline, not one resolver: public-address policy, safe probing, provider adapters (YouTube, Vimeo, Dailymotion), manifest inspection, playback-strategy selection, and explicit transfers are separate services. Website extraction uses a pinned yt-dlp executable whose SHA-256 and size are verified before first use.
 - Online media uses the same LibVLC player, controls, HUD and multi-window behavior as local playback, with protocol-aware network caching, buffering state, bounded retries and injected-only `User-Agent`/`Referer` headers. Online sources stay separate from library records and local watch progress.
 - Playing never saves media. **Download…** is the only action that writes a file: choose a destination, confirm replacement, watch progress, or cancel; failed and canceled transfers leave no partial media behind.
@@ -201,11 +201,11 @@ Both `River-Setup-x64.exe` and `River-Setup-x64.exe.sha256` are validated and ou
 
 ## Project Status & Limitations
 
-- **Current Version**: `v2.0.1-beta.1` (opt-in Developer Beta; Stable remains `v1.7.2`).
+- **Current Version**: `v2.0.1` (Stable Official Release; `v1.7.2` remains available as the previous Stable).
 - **Maintenance**: Actively maintained.
 - **Hardware Platform**: River is built specifically for 64-bit (`x64`) Windows. 32-bit (x86) and ARM64 architectures are not currently supported.
 - **Storage Model**: River's library is designed for local and network-attached storage. Optional online streams are kept separate; River does not provide cloud synchronization or account login.
-- **Online Streaming**: Opt-in and separate from the library. Direct files and manifests play through LibVLC; supported public websites are resolved by the verified extractor. Quality metrics report only values the engine actually exposes, and unsupported or protected sources are reported as such. See [`docs/online-streaming.md`](docs/online-streaming.md) for the compatibility matrix and manual verification requirements.
+- **Online Streaming**: Optional and separate from the library. Direct files and manifests play through LibVLC; supported public websites are resolved by the verified extractor. Quality metrics report only values the engine actually exposes, and unsupported or protected sources are reported as such. See [`docs/online-streaming.md`](docs/online-streaming.md) for the compatibility matrix and manual verification requirements.
 - **Code Signing**: Installer binaries are currently unsigned (no Authenticode code-signing certificate is configured). In-app update verification enforces official HTTPS GitHub release origins and SHA-256 checksum verification, and inspects Windows trust status if a signed build is supplied.
 
 ---

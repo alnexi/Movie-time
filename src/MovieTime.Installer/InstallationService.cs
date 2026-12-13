@@ -294,7 +294,7 @@ public sealed class InstallationService
             if (File.Exists(defaultExe))
             {
                 var verInfo = FileVersionInfo.GetVersionInfo(defaultExe);
-                var detectedVer = SanitizeVersion(verInfo.ProductVersion ?? verInfo.FileVersion) ?? "2.0.1-beta.1";
+                var detectedVer = SanitizeVersion(verInfo.ProductVersion ?? verInfo.FileVersion) ?? "2.0.1";
                 return (true, defaultPath, detectedVer);
             }
         }
@@ -317,7 +317,7 @@ public sealed class InstallationService
         }
 
         var v = Assembly.GetExecutingAssembly().GetName().Version;
-        return v != null ? $"{v.Major}.{v.Minor}.{v.Build}" : "2.0.1-beta.1";
+        return v != null ? $"{v.Major}.{v.Minor}.{v.Build}" : "2.0.1";
     }
 
     private static string? SanitizeVersion(string? raw)

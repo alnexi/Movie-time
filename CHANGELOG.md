@@ -7,7 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [2.0.1-beta.1] - Unreleased (River — Online Streaming Engine)
+## [2.0.1] - Unreleased (River — Online Streaming, Stable)
+
+Official Stable release of the re-engineered Online Streaming subsystem. It follows `1.7.2` on the Stable
+channel and is also discoverable by the Pre-release and Developer Beta channels; `2.0.0-beta.1` and
+`2.0.1-beta.1` remain published pre-releases.
 
 ### Changed
 - **Layered Streaming Engine**: Replaced the single online resolver with separate units for URL policy, HTTP transport, source probing, provider adapters, manifest inspection, playback policy, playback monitoring, diagnostics, and explicit transfers. `OnlineMediaService` now only orchestrates them; the WinUI layer never talks to a provider or extractor directly.
