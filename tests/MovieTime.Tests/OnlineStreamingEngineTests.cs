@@ -53,7 +53,7 @@ public sealed class OnlineStreamingEngineTests
         var result = OnlineManifestInspector.Inspect(master, OnlineMediaKind.Hls, new Uri("https://cdn.example/master.m3u8"));
 
         Assert.Equal(new[] { "1080p", "720p" }, result.Qualities.Select(q => q.Label));
-        Assert.False(result.IsLive);
+        Assert.Null(result.IsLive);
     }
 
     [Fact]
