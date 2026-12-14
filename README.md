@@ -206,6 +206,7 @@ Both `River-Setup-x64.exe` and `River-Setup-x64.exe.sha256` are validated and ou
 - **Hardware Platform**: River is built specifically for 64-bit (`x64`) Windows. 32-bit (x86) and ARM64 architectures are not currently supported.
 - **Storage Model**: River's library is designed for local and network-attached storage. Optional online streams are kept separate; River does not provide cloud synchronization or account login.
 - **Online Streaming**: Optional and separate from the library. Direct files and manifests play through LibVLC; supported public websites are resolved by the verified extractor. Quality metrics report only values the engine actually exposes, and unsupported or protected sources are reported as such. See [`docs/online-streaming.md`](docs/online-streaming.md) for the compatibility matrix and manual verification requirements.
+- **Performance**: Background and idle behaviour is documented in [`docs/performance.md`](docs/performance.md): the real-time watcher and 15-minute reconciliation safety interval that replace the previous every-minute full scan, the unchanged-file timestamp rules, and the profiling procedure to run on Windows x64 before any CPU figure is claimed.
 - **Code Signing**: Installer binaries are currently unsigned (no Authenticode code-signing certificate is configured). In-app update verification enforces official HTTPS GitHub release origins and SHA-256 checksum verification, and inspects Windows trust status if a signed build is supplied.
 
 ---
