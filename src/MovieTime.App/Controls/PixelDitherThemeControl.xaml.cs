@@ -62,6 +62,8 @@ public sealed partial class PixelDitherThemeControl : UserControl
 
     private readonly Stopwatch _stopwatch = new();
     private double _lastElapsedSeconds;
+    private double _lastRenderedSeconds;
+    private const double IdleFrameIntervalSeconds = 1.0 / 30.0;
     private bool _isLoaded;
     private bool _isRendering;
 
@@ -285,8 +287,18 @@ public sealed partial class PixelDitherThemeControl : UserControl
         if (!_isLoaded || _writeableBitmap == null) return;
 
         double totalSec = _stopwatch.Elapsed.TotalSeconds;
+
+        // Idle ambient motion (no pointer over the scene, no slider interaction) is capped at 30 fps to cut
+        // continuous per-pixel rendering while the page sits unattended. Interaction keeps the full frame rate.
+        bool interacting = _isCursorInside || _isDraggingSlider || _isPointerOverSlider;
+        if (!interacting && totalSec - _lastRenderedSeconds < IdleFrameIntervalSeconds)
+        {
+            return;
+        }
+
         float dt = (float)(totalSec - _lastElapsedSeconds);
         _lastElapsedSeconds = totalSec;
+        _lastRenderedSeconds = totalSec;
         dt = Math.Clamp(dt, 0.001f, 0.050f);
 
         UpdatePhysics(dt, (float)totalSec);

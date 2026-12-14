@@ -248,6 +248,12 @@ public sealed class TvShowsViewModel : ObservableObject
 
     private void OnImportCompleted(object? sender, LibraryImportResult e)
     {
+        // A sync that changed nothing leaves the library as shown; skip the full reload
+        if (!e.HasLibraryChanges)
+        {
+            return;
+        }
+
         RunOnUi(() =>
         {
             _ = LoadSeriesAsync();

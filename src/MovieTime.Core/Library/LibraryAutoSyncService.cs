@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -19,7 +20,8 @@ namespace MovieTime.Core.Library;
 public sealed class LibraryAutoSyncService : ILibraryAutoSyncService
 {
     private const int DefaultDebounceMilliseconds = 2000;
-    private const int DefaultReconciliationSeconds = 60;
+    private const int DefaultReconciliationSeconds = 900;
+    private const int DefaultAvailabilityCheckSeconds = 60;
     private const int WatcherBufferSize = 65536; // 64 KB buffer for high event loads
 
     private readonly IScanRootService _scanRootService;
@@ -27,14 +29,17 @@ public sealed class LibraryAutoSyncService : ILibraryAutoSyncService
     private readonly ILogger<LibraryAutoSyncService> _logger;
 
     private readonly Dictionary<int, FileSystemWatcher> _watchers = new();
+    private readonly HashSet<int> _offlineRootIds = new();
     private readonly object _watcherLock = new();
     private readonly SemaphoreSlim _syncGate = new(1, 1);
 
     private Timer? _debounceTimer;
-    private Timer? _reconciliationTimer;
+    private Timer? _periodicTimer;
     private CancellationTokenSource? _cts;
 
     private int _reconciliationIntervalSeconds = DefaultReconciliationSeconds;
+    private long _lastFullScanTimestamp;
+    private volatile bool _fullScanPending;
     private bool _isRunning;
     private bool _isDisposed;
 
@@ -46,14 +51,28 @@ public sealed class LibraryAutoSyncService : ILibraryAutoSyncService
         set
         {
             _reconciliationIntervalSeconds = Math.Max(5, value);
-            if (_isRunning && _reconciliationTimer != null)
+
+            // Keep the check cadence able to honour a deliberately short reconciliation interval
+            var checkInterval = CurrentCheckIntervalSeconds;
+            if (_isRunning && _periodicTimer != null)
             {
-                var interval = TimeSpan.FromSeconds(_reconciliationIntervalSeconds);
-                _reconciliationTimer.Change(interval, interval);
-                _logger.LogInformation("Reconciliation interval updated to {IntervalSeconds} seconds.", _reconciliationIntervalSeconds);
+                try
+                {
+                    var interval = TimeSpan.FromSeconds(checkInterval);
+                    _periodicTimer.Change(interval, interval);
+                }
+                catch (ObjectDisposedException)
+                {
+                    // Shutdown race
+                }
             }
+
+            _logger.LogInformation("Full reconciliation interval updated to {IntervalSeconds} seconds (check every {CheckSeconds}s).",
+                _reconciliationIntervalSeconds, checkInterval);
         }
     }
+
+    private int CurrentCheckIntervalSeconds => Math.Min(DefaultAvailabilityCheckSeconds, _reconciliationIntervalSeconds);
 
     public event EventHandler<LibraryImportResult>? SyncCompleted;
 
@@ -95,9 +114,14 @@ public sealed class LibraryAutoSyncService : ILibraryAutoSyncService
         // 2. Set up the debounced synchronization timer (one-shot, armed on events)
         _debounceTimer = new Timer(OnDebounceTimerElapsed, null, Timeout.Infinite, Timeout.Infinite);
 
-        // 3. Set up periodic reconciliation timer
-        var interval = TimeSpan.FromSeconds(_reconciliationIntervalSeconds);
-        _reconciliationTimer = new Timer(OnPeriodicTimerElapsed, null, interval, interval);
+        // 3. Schedule the first full reconciliation shortly after startup so files added while River was
+        //    closed appear promptly, then rely on the periodic availability check below.
+        _fullScanPending = true;
+
+        // 4. Set up the cheap periodic availability check. It only queries scan roots and verifies that
+        //    each root's drive is reachable, and it starts a full reconciliation only when one is due.
+        var checkInterval = TimeSpan.FromSeconds(CurrentCheckIntervalSeconds);
+        _periodicTimer = new Timer(OnPeriodicTimerElapsed, null, checkInterval, checkInterval);
 
         _logger.LogInformation("LibraryAutoSyncService started successfully with {WatcherCount} active watcher(s).", _watchers.Count);
     }
@@ -115,7 +139,7 @@ public sealed class LibraryAutoSyncService : ILibraryAutoSyncService
             _cts?.Cancel();
 
             _debounceTimer?.Change(Timeout.Infinite, Timeout.Infinite);
-            _reconciliationTimer?.Change(Timeout.Infinite, Timeout.Infinite);
+            _periodicTimer?.Change(Timeout.Infinite, Timeout.Infinite);
 
             DisposeAllWatchers();
         }
@@ -137,7 +161,10 @@ public sealed class LibraryAutoSyncService : ILibraryAutoSyncService
             {
                 var currentIds = new HashSet<int>(enabledRoots.Select(r => r.Id));
 
-                // 1. Remove watchers for roots that were disabled or deleted
+                // 1. Forget availability tracking for roots that were disabled or deleted
+                _offlineRootIds.RemoveWhere(id => !currentIds.Contains(id));
+
+                // 2. Remove watchers for roots that were disabled or deleted
                 var toRemove = _watchers.Keys.Where(id => !currentIds.Contains(id)).ToList();
                 foreach (var id in toRemove)
                 {
@@ -149,7 +176,7 @@ public sealed class LibraryAutoSyncService : ILibraryAutoSyncService
                     }
                 }
 
-                // 2. Add or verify watchers for currently enabled roots
+                // 3. Add or verify watchers for currently enabled roots
                 foreach (var root in enabledRoots)
                 {
                     // Verify physical drive accessibility (Drive Safety check)
@@ -170,6 +197,9 @@ public sealed class LibraryAutoSyncService : ILibraryAutoSyncService
 
                     if (!isDriveReady || !Directory.Exists(root.Path))
                     {
+                        // Remember that this root was unavailable so that its return can be detected below
+                        _offlineRootIds.Add(root.Id);
+
                         // If drive disconnected or folder missing, remove existing watcher if present
                         if (_watchers.TryGetValue(root.Id, out var staleWatcher))
                         {
@@ -178,6 +208,14 @@ public sealed class LibraryAutoSyncService : ILibraryAutoSyncService
                             _logger.LogWarning("Scan root '{Path}' is offline. Suspended watcher without modifying records.", root.Path);
                         }
                         continue;
+                    }
+
+                    // A root that was offline is reachable again. Its watcher could not observe the changes
+                    // made while it was disconnected, so a full reconciliation is required.
+                    if (_offlineRootIds.Remove(root.Id))
+                    {
+                        _fullScanPending = true;
+                        _logger.LogInformation("Scan root '{Path}' is available again. Scheduling a full library reconciliation.", root.Path);
                     }
 
                     // Create watcher if not already registered
@@ -247,6 +285,7 @@ public sealed class LibraryAutoSyncService : ILibraryAutoSyncService
     {
         var ex = e.GetException();
         _logger.LogWarning(ex, "FileSystemWatcher encountered a buffer overflow or operating system error. Scheduling recovery reconciliation.");
+        _fullScanPending = true;
         ArmDebounceTimer();
     }
 
@@ -297,22 +336,39 @@ public sealed class LibraryAutoSyncService : ILibraryAutoSyncService
     {
         if (_isDisposed || !_isRunning) return;
 
-        // 1. Periodically re-check drive availability and dynamically register/restore watchers
+        // 1. Cheap availability check: re-check drive availability and register or restore watchers.
+        //    This only reads the registered scan roots and does not enumerate media files.
         await RefreshWatchersAsync().ConfigureAwait(false);
 
-        // 2. Perform periodic reconciliation scan across enabled roots
-        await ExecuteSyncAsync("Periodic 60s Reconciliation").ConfigureAwait(false);
+        // 2. Full reconciliation runs only when it is needed: after startup, when an offline root returns,
+        //    after a watcher error, or when the safety interval has elapsed. Otherwise the cycle stops here.
+        var safetyInterval = TimeSpan.FromSeconds(_reconciliationIntervalSeconds);
+        var elapsed = Stopwatch.GetElapsedTime(Volatile.Read(ref _lastFullScanTimestamp));
+        if (!_fullScanPending && elapsed < safetyInterval)
+        {
+            return;
+        }
+
+        var ran = await ExecuteSyncAsync("Periodic Reconciliation").ConfigureAwait(false);
+        if (!ran)
+        {
+            // The scan was skipped (another sync is running or the import is busy); retry on the next cycle
+            _fullScanPending = true;
+        }
     }
 
-    private async Task ExecuteSyncAsync(string triggerSource)
+    /// <summary>
+    /// Runs one library import. Returns true when an import was attempted, false when it was skipped.
+    /// </summary>
+    private async Task<bool> ExecuteSyncAsync(string triggerSource)
     {
-        if (_isDisposed || !_isRunning) return;
+        if (_isDisposed || !_isRunning) return false;
 
         // Non-blocking concurrency gate: if a scan is already running, avoid stacking duplicate scans
         if (!await _syncGate.WaitAsync(0).ConfigureAwait(false))
         {
             _logger.LogDebug("Auto-sync requested via [{Trigger}], but a synchronization operation is already in flight. Skipping duplicate trigger.", triggerSource);
-            return;
+            return false;
         }
 
         try
@@ -320,10 +376,13 @@ public sealed class LibraryAutoSyncService : ILibraryAutoSyncService
             if (_importService.IsImporting)
             {
                 _logger.LogDebug("Underlying ILibraryImportService is already executing. Bypassing auto-sync.");
-                return;
+                return false;
             }
 
             _logger.LogInformation("Executing automated library synchronization. Trigger: [{Trigger}]...", triggerSource);
+
+            // A full import starting now covers every pending reason (startup, root returned, watcher error)
+            _fullScanPending = false;
 
             var options = new LibraryImportOptions
             {
@@ -331,17 +390,28 @@ public sealed class LibraryAutoSyncService : ILibraryAutoSyncService
             };
 
             var result = await _importService.ImportAsync(options, null, _cts?.Token ?? CancellationToken.None).ConfigureAwait(false);
+            Volatile.Write(ref _lastFullScanTimestamp, Stopwatch.GetTimestamp());
 
             _logger.LogInformation("Automated library synchronization completed cleanly via [{Trigger}]. Imported: {Imported}, Updated: {Updated}, Missing: {Missing}, Unchanged: {Unchanged}.",
                 triggerSource, result.FilesImported, result.FilesUpdated, result.FilesMissing, result.FilesUnchanged);
+            return true;
         }
         catch (OperationCanceledException)
         {
             _logger.LogInformation("Automated library synchronization was cancelled.");
+            return false;
+        }
+        catch (InvalidOperationException ex)
+        {
+            // Another import acquired the import lock after the IsImporting check; keep the pending work for the next cycle
+            _logger.LogDebug(ex, "Automated library synchronization deferred because an import is already running.");
+            return false;
         }
         catch (Exception ex)
         {
+            Volatile.Write(ref _lastFullScanTimestamp, Stopwatch.GetTimestamp());
             _logger.LogError(ex, "Automated library synchronization encountered an error.");
+            return true;
         }
         finally
         {
@@ -386,7 +456,7 @@ public sealed class LibraryAutoSyncService : ILibraryAutoSyncService
         _cts?.Dispose();
 
         _debounceTimer?.Dispose();
-        _reconciliationTimer?.Dispose();
+        _periodicTimer?.Dispose();
 
         DisposeAllWatchers();
         _syncGate.Dispose();

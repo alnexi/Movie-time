@@ -20,6 +20,7 @@ public sealed class LibraryImportResult
     public int FilesUnchanged { get; set; }
     public int FilesMoved { get; set; }
     public int FilesMissing { get; set; }
+    public int FilesRestored { get; set; }
     public int MoviesCreated { get; set; }
     public int MoviesUpdated { get; set; }
     public int SeriesCreated { get; set; }
@@ -31,6 +32,12 @@ public sealed class LibraryImportResult
     public List<ScanError> Errors { get; } = new();
     public bool IsCancelled { get; set; }
     public TimeSpan Duration { get; set; }
+
+    /// <summary>
+    /// True when the import added, updated, moved, marked missing or restored any media file,
+    /// i.e. when the library views have something new to show. A no-change sync returns false.
+    /// </summary>
+    public bool HasLibraryChanges => FilesImported > 0 || FilesUpdated > 0 || FilesMissing > 0 || FilesRestored > 0;
 
     /// <summary>
     /// Generates a human-readable diagnostic summary string for logging and UI reporting.

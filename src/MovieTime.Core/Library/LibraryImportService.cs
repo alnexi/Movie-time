@@ -234,10 +234,11 @@ public sealed class LibraryImportService : ILibraryImportService
                 var totalFilesInRoot = scanResult.ScannedFiles.Count;
                 var processedInRoot = 0;
 
-                // Pre-fetch existing media files in this root to detect moved/renamed files
+                // Pre-fetch existing media files in this root to detect moved/renamed files.
+                // The unlocated-candidate list (one File.Exists per row) is built lazily, only when a new file needs matching.
                 var rootExistingFiles = await _mediaFileRepository.GetByPathPrefixAsync(root.NormalizedPath).ConfigureAwait(false);
                 var existingByPath = rootExistingFiles.ToDictionary(f => f.FilePath, StringComparer.OrdinalIgnoreCase);
-                var unlocatedCandidates = rootExistingFiles.Where(f => !File.Exists(f.FilePath)).ToList();
+                List<MediaFile>? unlocatedCandidates = null;
 
                 // Process discovered media files
                 foreach (var file in scanResult.ScannedFiles)
@@ -286,6 +287,7 @@ public sealed class LibraryImportService : ILibraryImportService
                         // Check if this newly located file corresponds to a moved or renamed media file
                         if (!existingByPath.ContainsKey(normalizedPath))
                         {
+                            unlocatedCandidates ??= rootExistingFiles.Where(f => !File.Exists(f.FilePath)).ToList();
                             var matchedCandidate = unlocatedCandidates.FirstOrDefault(c =>
                                 c.SizeBytes == file.SizeBytes &&
                                 c.FileModifiedAt.HasValue &&
@@ -417,6 +419,7 @@ public sealed class LibraryImportService : ILibraryImportService
                     existingMediaFile.IsMissing = false;
                     existingMediaFile.LastScannedAt = DateTime.UtcNow;
                     await _mediaFileRepository.UpdateAsync(existingMediaFile).ConfigureAwait(false);
+                    result.FilesRestored++;
                 }
                 else
                 {
@@ -663,6 +666,7 @@ public sealed class LibraryImportService : ILibraryImportService
                 {
                     existing.IsMissing = false;
                     await _mediaFileRepository.UpdateAsync(existing).ConfigureAwait(false);
+                    result.FilesRestored++;
                     _logger.LogInformation("Previously missing file was rediscovered under root '{RootPath}': '{FilePath}'. Restored to present.",
                         root.NormalizedPath, existing.FilePath);
                 }

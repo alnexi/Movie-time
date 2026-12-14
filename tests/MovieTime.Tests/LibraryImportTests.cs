@@ -577,5 +577,49 @@ public sealed class LibraryImportTests : IDisposable
         Assert.Contains("Unknown: 1", summary);
     }
 
+    [Fact]
+    public async Task ImportAsync_RestoredMissingFile_CountsAsLibraryChange()
+    {
+        var moviesDir = Path.Combine(_tempDir, "Movies");
+        CreateDummyVideoFile(Path.Combine("Movies", "Restore.Me.2020.1080p.mkv"));
+        await _scanRootService.AddRootAsync(moviesDir);
+
+        var initial = await _importService.ImportAsync();
+        Assert.Equal(1, initial.FilesImported);
+        Assert.True(initial.HasLibraryChanges);
+
+        // Remove the file so the next completed scan marks it missing
+        File.Delete(Path.Combine(_tempDir, "Movies", "Restore.Me.2020.1080p.mkv"));
+        var missing = await _importService.ImportAsync();
+        Assert.Equal(1, missing.FilesMissing);
+        Assert.True(missing.HasLibraryChanges);
+
+        // Restore the file: the reconciliation must report the restore so the library views reload
+        CreateDummyVideoFile(Path.Combine("Movies", "Restore.Me.2020.1080p.mkv"));
+        var restored = await _importService.ImportAsync();
+        Assert.Equal(1, restored.FilesRestored);
+        Assert.Equal(0, restored.FilesMissing);
+        Assert.True(restored.HasLibraryChanges);
+
+        var mediaFiles = await _mediaFileRepository.GetAllAsync();
+        Assert.Single(mediaFiles);
+        Assert.False(mediaFiles[0].IsMissing);
+    }
+
+    [Fact]
+    public async Task ImportAsync_NoChanges_ReportsNoLibraryChange()
+    {
+        var moviesDir = Path.Combine(_tempDir, "Movies");
+        CreateDummyVideoFile(Path.Combine("Movies", "Steady.2021.1080p.mkv"));
+        await _scanRootService.AddRootAsync(moviesDir);
+
+        await _importService.ImportAsync();
+
+        var unchanged = await _importService.ImportAsync();
+
+        Assert.Equal(1, unchanged.FilesUnchanged);
+        Assert.False(unchanged.HasLibraryChanges);
+    }
+
     #endregion
 }
