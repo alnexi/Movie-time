@@ -17,8 +17,9 @@ public interface ILibraryAutoSyncService : IAsyncDisposable, IDisposable
     bool IsRunning { get; }
 
     /// <summary>
-    /// Gets or sets the periodic reconciliation interval in seconds.
-    /// Default is 60 seconds.
+    /// Gets or sets the interval in seconds between safety-net full reconciliations.
+    /// Default is 900 seconds (15 minutes). A full reconciliation also runs shortly after startup,
+    /// when an offline scan root becomes available again, and after a watcher error.
     /// </summary>
     int ReconciliationIntervalSeconds { get; set; }
 

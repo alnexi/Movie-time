@@ -81,7 +81,7 @@ public class LibraryAutoSyncTests
         var importService = new MockImportService();
         var autoSync = new LibraryAutoSyncService(scanRootService, importService);
 
-        Assert.Equal(60, autoSync.ReconciliationIntervalSeconds);
+        Assert.Equal(900, autoSync.ReconciliationIntervalSeconds);
 
         autoSync.ReconciliationIntervalSeconds = 120;
         Assert.Equal(120, autoSync.ReconciliationIntervalSeconds);
@@ -139,5 +139,61 @@ public class LibraryAutoSyncTests
 
         Assert.True(autoSync.IsRunning);
         await autoSync.StopAsync();
+    }
+
+    [Fact]
+    public async Task RefreshWatchersAsync_DoesNotTriggerLibraryImport()
+    {
+        var scanRootService = new MockScanRootService();
+        scanRootService.Roots.Add(new ScanRoot
+        {
+            Id = 7,
+            Path = "Z:\\NonExistent\\MLibrary",
+            NormalizedPath = "Z:\\NonExistent\\MLibrary",
+            IsEnabled = true
+        });
+
+        var importService = new MockImportService();
+        var autoSync = new LibraryAutoSyncService(scanRootService, importService);
+
+        await autoSync.StartAsync();
+        await autoSync.RefreshWatchersAsync();
+        await autoSync.RefreshWatchersAsync();
+
+        // Availability monitoring alone must never enumerate or synchronize the library
+        Assert.Equal(0, importService.ImportCallCount);
+
+        await autoSync.StopAsync();
+    }
+
+    [Fact]
+    public async Task TriggerSyncAsync_RunsSingleImport()
+    {
+        var scanRootService = new MockScanRootService();
+        var importService = new MockImportService();
+        var autoSync = new LibraryAutoSyncService(scanRootService, importService);
+
+        await autoSync.StartAsync();
+
+        await autoSync.TriggerSyncAsync();
+        await WaitForConditionAsync(() => importService.ImportCallCount == 1);
+
+        Assert.Equal(1, importService.ImportCallCount);
+
+        await autoSync.StopAsync();
+    }
+
+    private static async Task WaitForConditionAsync(Func<bool> condition, int timeoutMilliseconds = 5000)
+    {
+        var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMilliseconds);
+        while (DateTime.UtcNow < deadline)
+        {
+            if (condition())
+            {
+                return;
+            }
+
+            await Task.Delay(25);
+        }
     }
 }

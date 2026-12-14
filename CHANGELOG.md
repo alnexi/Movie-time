@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased] — Idle CPU and Resource Reduction
+
+Performance-only pass. No functional behaviour, database schema, user data, playback path, appearance, or
+installer identity changes. Measured before/after figures are produced on Windows x64 with a Release build;
+none are claimed here until that run has been performed.
+
+### Changed
+- **Library Auto-Sync Cadence**: A full library reconciliation no longer runs every 60 seconds for as long as River is open. The 60-second cycle is now a cheap availability check that only reads the registered scan roots and verifies each root's drive is reachable. A full import runs shortly after startup, when an offline scan root becomes available again, after a watcher error, or when the 15-minute safety interval (`ReconciliationIntervalSeconds`, default `900`, previously `60`) has elapsed. Real-time `FileSystemWatcher` detection is unchanged, so added, removed, renamed and changed files still appear immediately after the existing 2-second debounce.
+- **Library Scan Work**: The moved/renamed-file matching list in `LibraryImportService` is now built only when a newly discovered file actually needs matching, instead of performing one `File.Exists` per database row on every import.
+- **Stable media timestamps**: `LibraryImportService` no longer rewrites `LastScannedAt` or issues a database `UPDATE` for files whose size and modification time are unchanged. Because the *Recently Added* row orders by `LastScannedAt`, an idle background reconciliation no longer reshuffles it or makes old media appear newly added. Real changes (new, modified, moved, restored files) still update the timestamp.
+- **Batched exclusion lookups**: persistent user exclusions are read once per import pass and matched from an in-memory set, replacing per-file exclusion database queries; matching semantics (normalized, case-insensitive path comparison) are unchanged, with per-file lookup kept as a fallback.
+- **Library View Reloads**: `LibraryImportResult` now reports `FilesRestored` and exposes `HasLibraryChanges`. Home, Movies, TV Shows and Settings skip their full reload when a sync changed nothing, instead of rebuilding their collections after every scan.
+- **Settings Theme Scene**: The ambient water scene caps itself at 30 fps while it is unattended. Full frame rate is kept whenever the pointer is over the scene or the celestial slider is in use.
+
+### Tests
+- Updated the reconciliation-interval default assertion and added coverage that a watcher refresh never starts a library import, that a triggered sync runs exactly one import, that a restored missing file is counted as a library change, that a no-change sync reports none, that an unchanged file keeps its `LastScannedAt`, and that an excluded file is skipped without importing.
+
+### Known Limitations
+- The remaining cost of a full reconciliation is one metadata read per media file and one `GetByPathAsync` lookup per discovered file against the database. An unchanged file no longer costs a row write.
+- The render loop is `CompositionTarget.Rendering`-driven, which the framework stops when the window is minimised or occluded.
+- The 900-second safety interval and the 30 fps ambient cap are reasoned choices pending real Windows profiling; neither is a measured optimum.
+
+---
+
 ## [2.0.1] - Unreleased (River — Online Streaming, Stable)
 
 Official Stable release of the re-engineered Online Streaming subsystem. It follows `1.7.2` on the Stable
