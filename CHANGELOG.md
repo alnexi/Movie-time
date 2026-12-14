@@ -7,7 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [Unreleased] — Idle CPU and Resource Reduction
+## [2.1.0-beta.1] - Unreleased (River — Idle CPU and Resource Reduction, Developer Beta)
+
+Opt-in **Developer Beta**, published as tag `v2.1.0-beta.1` and classified as Developer Beta by the updater, so
+it is offered only to users who select the Developer Beta channel. Stable remains `2.0.1`, Pre-release stays on
+its existing releases, and local playback, online streaming, library data, HUD, settings, update channels and
+installer identity are unchanged.
 
 Performance-only pass. No functional behaviour, database schema, user data, playback path, appearance, or
 installer identity changes. Measured before/after figures are produced on Windows x64 with a Release build;
