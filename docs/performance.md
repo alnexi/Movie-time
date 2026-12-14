@@ -71,12 +71,38 @@ one-minute availability check preserves offline-drive detection and watcher reco
 and explicit triggers preserve the guarantee that the library eventually reconciles even if watcher events are
 lost (for example on network shares).
 
+> **Provisional: the 900-second safety interval.** This value is a reasoned choice, not a measured optimum. It
+> keeps the worst case of missed watcher events (network shares, dropped notifications) at a few scans per hour
+> while removing the every-minute full scan. Real Windows profiling should confirm it on a large library; if
+> watcher events prove reliable in practice the interval can be raised further, and if they prove unreliable on
+> SMB shares it should be lowered.
+
 ### Change-aware library reloads (`LibraryImportResult`, view models)
 
 - `LibraryImportResult` gained `FilesRestored` (both restore paths now count) and `HasLibraryChanges`.
 - Home, Movies and TV Shows return immediately when an import changed nothing, instead of reloading.
-- Settings still reloads the registered-library list on every sync completion so the "Last scanned" time stays
-  current, and now does not depend on how often full scans happen.
+- Settings returns immediately as well when an import changed nothing, instead of rebuilding the registered
+  library list. The list only reloads when a scan actually changed files.
+
+### Stable media timestamps (`LibraryImportService`)
+
+An unchanged file is no longer rewritten on every pass. Previously each reconciliation set `LastScannedAt` to
+the current time and issued an `UPDATE` for every unchanged row; because the *Recently Added* row orders by that
+column, an ordinary background scan could reshuffle the row and make old media look newly added.
+
+- Files whose size and modification time still match are left untouched: no `UPDATE`, no timestamp change.
+- Real changes still update the timestamp: new imports, modified files, relinked files and moved files.
+- A file restored from missing has its presence flag cleared without touching `LastScannedAt`, so it does not
+  jump to the top of *Recently Added*.
+- A root's own `LastScannedAt` (shown in Settings) only advances when that root's pass changed something.
+
+### Batched exclusion lookups (`LibraryImportService`)
+
+Persistent user exclusions are read once per import pass with `GetAllAsync()` and matched from an in-memory
+set, replacing two database round-trips per file (the previous `IsPathExcludedAsync` call, including its
+case-insensitive fallback scan of the whole exclusions table). Matching uses the same normalization and
+case-insensitive path comparison, so exclusion semantics are unchanged. If the batch load fails, the import
+logs a warning and falls back to the previous per-file lookup.
 
 ### Lazy moved-file matching (`LibraryImportService`)
 
@@ -90,6 +116,11 @@ Full frame rate is kept during interaction, so parallax, ripples and dragging ar
 remains continuous; only the ambient rate changes. The existing Reduced Motion and Ambient Water Shimmer
 settings are unchanged.
 
+> **Provisional: the 30 fps idle cap.** The rate was chosen as a conservative halving of a 60 Hz display
+> refresh that preserves an obviously continuous animation. It has not been validated on real hardware: the
+> profile above should check that idle CPU on the Settings page actually drops by roughly the expected amount
+> and that the animation does not visibly stutter. If it does, raise the cap toward the display rate.
+
 ## Preserved Behaviour
 
 Local Movies and TV Shows library, registered library folders and drive availability handling, the SQLite
@@ -99,11 +130,11 @@ behaviour are all untouched.
 
 ## Remaining Bottlenecks
 
-- A full reconciliation still reads metadata for every file, and rewrites the `LastScannedAt` column of every
-  unchanged row. That column is what the *Recently Added* row orders by, so it was left alone; a future change
-  could stop rewriting it and order by insertion time instead. The cost now falls on the safety interval rather
-  than every minute.
-- Per-file exclusion lookups during an import are still one query per file.
+- A full reconciliation still reads metadata for every file (`FileInfo` per file in the scanner) and resolves
+  each discovered file against the database. This is inherent to verifying the library against the disk, and
+  now happens on the safety interval rather than every minute.
+- An unchanged file still costs one `GetByPathAsync` lookup in `ProcessMediaFileAsync`, even though the root's
+  rows were already loaded for move detection. Reusing that map would remove one query per unchanged file.
 - The render loop is `CompositionTarget.Rendering`-driven, which the framework stops when the window is minimised
   or occluded; suspending it explicitly while the page is merely off-screen was not required for this pass.
 

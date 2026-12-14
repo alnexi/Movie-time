@@ -731,6 +731,13 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         {
             _autoSyncService.SyncCompleted += (s, e) =>
             {
+                // A scan that changed no files leaves the library list unchanged; skip the
+                // full settings-page reload so an idle background reconciliation causes no UI work.
+                if (!e.HasLibraryChanges)
+                {
+                    return;
+                }
+
                 _ = LoadLibrariesAsync();
             };
         }

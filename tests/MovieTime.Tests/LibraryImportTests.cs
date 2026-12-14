@@ -621,5 +621,78 @@ public sealed class LibraryImportTests : IDisposable
         Assert.False(unchanged.HasLibraryChanges);
     }
 
+    [Fact]
+    public async Task ImportAsync_UnchangedFile_DoesNotRewriteLastScannedAt()
+    {
+        var moviesDir = Path.Combine(_tempDir, "Steady");
+        CreateDummyVideoFile(Path.Combine("Steady", "Steady.2021.1080p.mkv"));
+        await _scanRootService.AddRootAsync(moviesDir);
+
+        var first = await _importService.ImportAsync();
+        Assert.Equal(1, first.FilesImported);
+        Assert.True(first.HasLibraryChanges);
+
+        var file = await _mediaFileRepository.GetAllAsync();
+        Assert.Single(file);
+        var originalLastScanned = file[0].LastScannedAt;
+
+        // Re-importing exactly the same files must not touch LastScannedAt.
+        var second = await _importService.ImportAsync();
+        Assert.Equal(1, second.FilesUnchanged);
+        Assert.False(second.HasLibraryChanges);
+
+        var fileAfter = await _mediaFileRepository.GetByPathAsync(file[0].FilePath);
+        Assert.NotNull(fileAfter);
+        Assert.True(Math.Abs((fileAfter!.LastScannedAt - originalLastScanned).TotalSeconds) < 1,
+            $"LastScannedAt changed from {originalLastScanned} to {fileAfter.LastScannedAt} on an unchanged scan.");
+    }
+
+    [Fact]
+    public async Task ImportAsync_ExcludedFile_IsSkippedWithoutBatchQueries()
+    {
+        var moviesDir = Path.Combine(_tempDir, "ExcludedTest");
+        var filePath = CreateDummyVideoFilePath(Path.Combine("ExcludedTest", "Skipped.2020.1080p.mkv"));
+        await _scanRootService.AddRootAsync(moviesDir);
+
+        // Persist an exclusion for the file, matching how MediaRemovalService registers exclusions.
+        var exclusionRepository = new LibraryExclusionRepository(_databaseService, NullLogger<LibraryExclusionRepository>.Instance);
+        await exclusionRepository.AddExclusionAsync(filePath);
+
+        var importService = new LibraryImportService(
+            _scanRootService,
+            _scannerService,
+            _parserEngine,
+            _databaseService,
+            _movieRepository,
+            _seriesRepository,
+            _seasonRepository,
+            _episodeRepository,
+            _mediaFileRepository,
+            null,
+            exclusionRepository,
+            NullLogger<LibraryImportService>.Instance);
+
+        var result = await importService.ImportAsync();
+
+        Assert.Equal(1, result.FilesSkipped);
+        Assert.Equal(0, result.FilesImported);
+        Assert.Equal(0, result.MoviesCreated);
+        Assert.False(result.HasLibraryChanges);
+    }
+
+    private string CreateDummyVideoFilePath(string relativePath, int sizeBytes = 1024)
+    {
+        var fullPath = Path.Combine(_tempDir, relativePath);
+        var dir = Path.GetDirectoryName(fullPath);
+        if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+        {
+            Directory.CreateDirectory(dir);
+        }
+
+        var bytes = new byte[sizeBytes];
+        File.WriteAllBytes(fullPath, bytes);
+        return fullPath;
+    }
+
     #endregion
 }
