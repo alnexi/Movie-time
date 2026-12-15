@@ -879,7 +879,16 @@ public sealed class PlayerViewModelTests : IDisposable
     public void TwoPlaybackWindows_ReportTheirOwnFeedbackIndependently()
     {
         var first = CreateViewModel();
-        var second = CreateViewModel();
+        // Each playback window has its own player service, so its player events stay isolated too.
+        using var second = new PlayerViewModel(
+            new FakeVlcPlayerService(),
+            _movieRepository,
+            _mediaFileRepository,
+            _progressRepository,
+            NullLogger<PlayerViewModel>.Instance,
+            episodeRepository: _episodeRepository,
+            seriesRepository: _seriesRepository,
+            seasonRepository: _seasonRepository);
 
         first.StepVolume(5);
         Assert.Equal("105%", first.HudFeedbackText);
