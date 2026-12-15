@@ -12,7 +12,7 @@
   <a href="https://github.com/alnexi/Movie-time"><img src="https://img.shields.io/badge/Windows-10%20%7C%2011%20(x64)-0078D7?logo=windows" alt="Windows 10 and 11 x64" /></a>
   <a href="https://dotnet.microsoft.com/"><img src="https://img.shields.io/badge/.NET-10.0%20LTS%20(x64)-512BD4?logo=dotnet" alt=".NET 10" /></a>
   <a href="https://learn.microsoft.com/en-us/windows/apps/winui/winui3/"><img src="https://img.shields.io/badge/WinUI%203-Windows%20App%20SDK%201.7-0078D7" alt="WinUI 3" /></a>
-  <a href="https://github.com/alnexi/Movie-time/releases/tag/v2.1.0-beta.1"><img src="https://img.shields.io/badge/Developer%20Beta-v2.1.0--beta.1-blue" alt="Developer Beta v2.1.0-beta.1" /></a>
+  <a href="https://github.com/alnexi/Movie-time/releases/tag/v2.1.0"><img src="https://img.shields.io/badge/Stable-v2.1.0-blue" alt="Stable v2.1.0" /></a>
   <a href="https://github.com/alnexi/Movie-time/actions/workflows/windows-ci.yml"><img src="https://img.shields.io/badge/Automated%20Tests-Windows%20CI-brightgreen" alt="Windows CI tests" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT License" /></a>
 </p>
@@ -48,7 +48,9 @@ River’s library and watch history remain local. There are no cloud accounts, s
 ### 3. Native Embedded Video Player
 - **LibVLC Engine with Hardware Decoding**: Built directly on native LibVLC 3.0.24 via LibVLCSharp, providing smooth, hardware-accelerated playback for virtually every container and codec (`MKV`, `MP4`, `AVI`, `MOV`, `HEVC/H.265`, `H.264`, `AV1`, `VP9`, `10-bit HDR`).
 - **Native Window Integration**: Plays inside River's main interface or a dedicated River playback window, with no third-party VLC output window.
-- **Customizable Player HUD**: Clean, auto-hiding playback controls featuring a draggable timeline scrubber, elapsed/remaining time indicators, media stream information, and switchable **Tinted** (minimal contrast, default) and **Transparent** (classic Liquid Glass) HUD appearances under **Settings → Player**. For TV episodes, an explicit **Next Episode** action appears with 90 seconds or less remaining when the next library episode is available.
+- **Customizable Player HUD**: Clean, auto-hiding playback controls featuring a draggable timeline scrubber, elapsed/remaining time indicators, media stream information, and switchable **Tinted** (minimal contrast, default) and **Transparent** (classic Liquid Glass) HUD appearances under **Settings → Player**. New installations default to the recommended **75%** HUD size, saved sizes are preserved, and the configured size scales both Classic and Minimal modes. For TV episodes, an explicit **Next Episode** action appears with 90 seconds or less remaining when the next library episode is available.
+- **Modern Audio & Subtitle Menus**: Track menus use the same Glass/Tinted HUD surfaces, corner radii, typography and spacing, with a bright active-track indicator, hover/pressed states and subtle open/close motion. Embedded and external tracks, subtitle disabling (`Off`), and existing preferences are preserved.
+- **Compact Keyboard Feedback**: Volume, seek and playback-speed keyboard adjustments show a small animated indicator with the resulting volume percentage, seek direction and seconds, or playback speed. The indicator updates in place for repeated input and dismisses after 0.75 seconds without another adjustment instead of revealing the full HUD.
 - **Comprehensive Audio & Subtitle Control**:
   - Switch between embedded audio streams or attach external audio files (`.mka`, `.aac`, `.mp3`) with `±100ms` sync adjustment.
   - Switch embedded subtitle tracks or load external subtitle files (`.srt`, `.ass`, `.ssa`, `.vtt`, `.sub`).
@@ -201,7 +203,7 @@ Both `River-Setup-x64.exe` and `River-Setup-x64.exe.sha256` are validated and ou
 
 ## Project Status & Limitations
 
-- **Current Version**: `v2.1.0-beta.1` (opt-in Developer Beta; Stable remains `v2.0.1`).
+- **Current Version**: `v2.1.0` (Stable Official Release).
 - **Maintenance**: Actively maintained.
 - **Hardware Platform**: River is built specifically for 64-bit (`x64`) Windows. 32-bit (x86) and ARM64 architectures are not currently supported.
 - **Storage Model**: River's library is designed for local and network-attached storage. Optional online streams are kept separate; River does not provide cloud synchronization or account login.
