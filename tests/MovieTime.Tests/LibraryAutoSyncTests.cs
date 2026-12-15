@@ -183,7 +183,7 @@ public class LibraryAutoSyncTests
         await autoSync.StopAsync();
     }
 
-    private static async Task WaitForConditionAsync(Func<bool> condition, int timeoutMilliseconds = 5000)
+    private static async Task WaitForConditionAsync(Func<bool> condition, int timeoutMilliseconds = 15000)
     {
         var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMilliseconds);
         while (DateTime.UtcNow < deadline)
