@@ -6,11 +6,15 @@ using System.Text.Json.Serialization;
 namespace MovieTime.Core.Theme;
 
 /// <summary>
-/// Normalizes the persistent size of the Minimal player HUD.
+/// Normalizes the persistent size of the player HUD (Classic and Minimal).
 /// </summary>
 public static class PlayerHudSizeHelper
 {
-    public const int Default = 50;
+    /// <summary>
+    /// Default and recommended HUD size. Used only when no size has been saved yet, so an
+    /// existing preference (including a saved 50%) is always preserved.
+    /// </summary>
+    public const int Default = 75;
     public const int Minimum = 50;
     public const int Maximum = 150;
     public const int Step = 5;

@@ -60,12 +60,14 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
     private string _speedHudText = "1.0x Speed";
     private System.Threading.Timer? _speedHudTimer;
 
-    private bool _isSpeedFeedbackVisible;
-    private string _speedFeedbackText = string.Empty;
-    private bool _isVolumeFeedbackVisible;
-    private string _volumeFeedbackText = string.Empty;
-    private System.Threading.Timer? _speedFeedbackTimer;
-    private System.Threading.Timer? _volumeFeedbackTimer;
+    // Shared minimal keyboard feedback (volume / seek / speed). One indicator per playback window.
+    private bool _isHudFeedbackVisible;
+    private string _hudFeedbackGlyph = string.Empty;
+    private string _hudFeedbackText = string.Empty;
+    private HudFeedbackKind _hudFeedbackKind = HudFeedbackKind.Volume;
+    private System.Threading.Timer? _hudFeedbackTimer;
+    private long _hudFeedbackGeneration;
+    public static readonly TimeSpan HudFeedbackTimeout = TimeSpan.FromMilliseconds(750);
     public static readonly TimeSpan HudInactivityTimeout = TimeSpan.FromMilliseconds(1000);
     public static readonly TimeSpan HudPausedInactivityTimeout = TimeSpan.FromMilliseconds(10000);
     private readonly IHudInactivityTimer _hudInactivityTimer;
@@ -280,28 +282,38 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         set => SetProperty(ref _speedHudText, value);
     }
 
-    public bool IsSpeedFeedbackVisible
+    /// <summary>
+    /// True while the compact volume, seek or speed indicator is on screen. It is independent of
+    /// <see cref="IsControlsVisible"/>: keyboard adjustments never reveal the full HUD.
+    /// </summary>
+    public bool IsHudFeedbackVisible
     {
-        get => _isSpeedFeedbackVisible;
-        set => SetProperty(ref _isSpeedFeedbackVisible, value);
+        get => _isHudFeedbackVisible;
+        private set => SetProperty(ref _isHudFeedbackVisible, value);
     }
 
-    public string SpeedFeedbackText
+    /// <summary>Segoe Fluent Icons glyph describing the active feedback (volume level, seek direction or speed).</summary>
+    public string HudFeedbackGlyph
     {
-        get => _speedFeedbackText;
-        set => SetProperty(ref _speedFeedbackText, value);
+        get => _hudFeedbackGlyph;
+        private set => SetProperty(ref _hudFeedbackGlyph, value);
     }
 
-    public bool IsVolumeFeedbackVisible
+    /// <summary>Value shown in the feedback indicator, for example "105%", "+10s" or "1.5x".</summary>
+    public string HudFeedbackText
     {
-        get => _isVolumeFeedbackVisible;
-        set => SetProperty(ref _isVolumeFeedbackVisible, value);
+        get => _hudFeedbackText;
+        private set => SetProperty(ref _hudFeedbackText, value);
     }
 
-    public string VolumeFeedbackText
+    /// <summary>
+    /// Which feedback is currently shown. Kept on the view model so each playback window reports
+    /// its own adjustment independently.
+    /// </summary>
+    public HudFeedbackKind HudFeedbackKind
     {
-        get => _volumeFeedbackText;
-        set => SetProperty(ref _volumeFeedbackText, value);
+        get => _hudFeedbackKind;
+        private set => SetProperty(ref _hudFeedbackKind, value);
     }
 
     public ICommand NavigateHomeCommand { get; }
@@ -320,8 +332,8 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
 
                 if (value)
                 {
-                    IsSpeedFeedbackVisible = false;
-                    IsVolumeFeedbackVisible = false;
+                    // The full HUD now carries the same information, so keep only one indicator on screen.
+                    HideHudFeedback(immediate: true);
                 }
             }
         }
@@ -463,7 +475,7 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
     public bool IsMinimalHudStyle => _hudStyle == PlayerHudStyle.Minimal;
 
     /// <summary>
-    /// Global size percentage for the Minimal HUD. This does not affect Classic geometry.
+    /// Global size percentage for the player HUD (Classic and Minimal).
     /// </summary>
     public int HudSizePercent
     {
@@ -1254,6 +1266,7 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
     public void BeginSeek()
     {
         _isDraggingSlider = true;
+        HideHudFeedback(immediate: true);
         TriggerInteraction();
     }
 
@@ -1299,10 +1312,18 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
             _playerService.Seek(targetMs);
         }
 
+        HideHudFeedback(immediate: true);
         TriggerInteraction();
     }
 
     public void SeekRelative(long deltaMs)
+    {
+        ApplySeekRelative(deltaMs);
+        HideHudFeedback(immediate: true);
+        TriggerInteraction();
+    }
+
+    private void ApplySeekRelative(long deltaMs)
     {
         if (_durationMs > 0)
         {
@@ -1315,13 +1336,13 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         }
 
         _playerService.SeekRelative(deltaMs);
-        TriggerInteraction();
     }
 
     public void OnToggleMute()
     {
         _playerService.ToggleMute();
         IsMuted = _playerService.IsMuted;
+        HideHudFeedback(immediate: true);
         TriggerInteraction();
     }
 
@@ -1331,19 +1352,116 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         Volume = _playerService.Volume;
         IsMuted = _playerService.IsMuted;
         OnPropertyChanged(nameof(VolumePercentDisplay));
+        HideHudFeedback(immediate: true);
         TriggerInteraction();
-        IsVolumeFeedbackVisible = false;
+    }
+
+    /// <summary>
+    /// Keyboard volume step. Adjusts the volume by <paramref name="step"/> percent and reports the
+    /// resulting level in the compact indicator instead of revealing the full HUD.
+    /// </summary>
+    public void StepVolume(int step)
+    {
+        _playerService.SetVolume(Volume + step);
+        Volume = _playerService.Volume;
+        IsMuted = _playerService.IsMuted;
+        OnPropertyChanged(nameof(VolumePercentDisplay));
+
+        // Show the actual resulting level, and the mute glyph when the level is muted or zero
+        ShowHudFeedback(HudFeedbackKind.Volume, VolumeGlyph, $"{Volume}%");
+    }
+
+    /// <summary>
+    /// Keyboard seek step. Applies the same delta the transport commands use, then reports the
+    /// direction and the seconds actually applied in the compact indicator.
+    /// </summary>
+    public void StepSeek(long deltaMs)
+    {
+        // Apply the seek directly without TriggerInteraction so keyboard seeking never reveals the full HUD.
+        ApplySeekRelative(deltaMs);
+        var seconds = (int)Math.Round(Math.Abs(deltaMs) / 1000.0);
+        var glyph = deltaMs >= 0 ? "\uE72A" : "\uE72B";
+        var text = deltaMs >= 0 ? $"+{seconds}s" : $"-{seconds}s";
+        ShowHudFeedback(
+            deltaMs >= 0 ? HudFeedbackKind.SeekForward : HudFeedbackKind.SeekBackward,
+            glyph,
+            text);
+    }
+
+    /// <summary>
+    /// Shows the compact volume, seek or speed indicator without revealing the full HUD.
+    /// Repeated input replaces the value and restarts the dismissal countdown on the same element.
+    /// </summary>
+    public void ShowHudFeedback(HudFeedbackKind kind, string glyph, string text)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        void Apply()
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            HudFeedbackKind = kind;
+            HudFeedbackGlyph = glyph;
+            HudFeedbackText = text;
+            IsHudFeedbackVisible = true;
+
+            long generation;
+            lock (_hudTimerLock)
+            {
+                generation = ++_hudFeedbackGeneration;
+            }
+
+            _hudFeedbackTimer?.Dispose();
+            _hudFeedbackTimer = new System.Threading.Timer(_ =>
+            {
+                RunOnUi(() =>
+                {
+                    long current;
+                    lock (_hudTimerLock)
+                    {
+                        current = _hudFeedbackGeneration;
+                    }
+
+                    // A newer input restarted the countdown, so this tick must not hide it
+                    if (current == generation)
+                    {
+                        IsHudFeedbackVisible = false;
+                    }
+                });
+            }, null, (int)HudFeedbackTimeout.TotalMilliseconds, System.Threading.Timeout.Infinite);
+        }
+
+        RunOnUi(Apply);
+    }
+
+    /// <summary>
+    /// Cancels any pending dismissal and hides the indicator. Used when the full HUD appears or the
+    /// window closes, so no timer survives the playback view.
+    /// </summary>
+    public void HideHudFeedback(bool immediate)
+    {
+        lock (_hudTimerLock)
+        {
+            _hudFeedbackGeneration++;
+            _hudFeedbackTimer?.Dispose();
+            _hudFeedbackTimer = null;
+        }
+
+        if (immediate)
+        {
+            IsHudFeedbackVisible = false;
+        }
     }
 
     public void ShowVolumeFeedback(string text)
     {
-        VolumeFeedbackText = text;
-        IsVolumeFeedbackVisible = true;
-        _volumeFeedbackTimer?.Dispose();
-        _volumeFeedbackTimer = new System.Threading.Timer(_ =>
-        {
-            RunOnUi(() => IsVolumeFeedbackVisible = false);
-        }, null, 1800, System.Threading.Timeout.Infinite);
+        ShowHudFeedback(HudFeedbackKind.Volume, VolumeGlyph, text);
     }
 
     public void IncreaseVolume(int step = 5)
@@ -1962,25 +2080,44 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         SetPlaybackRate(next);
     }
 
-    public void SetPlaybackRate(float rate)
+    /// <summary>
+    /// Keyboard speed step: applies the relative change and reports the resulting rate in the compact indicator.
+    /// </summary>
+    public void StepSpeed(float delta)
+    {
+        var next = (float)Math.Round(Math.Clamp(PlaybackRate + delta, 0.1f, 2.0f), 1);
+        StepPlaybackRate(next);
+    }
+
+    /// <summary>
+    /// Applies an exact playback rate without revealing the full HUD, then reports the rate the player accepted.
+    /// </summary>
+    public void StepPlaybackRate(float rate)
+    {
+        ApplyPlaybackRate(rate);
+        var actual = PlaybackRate;
+        SpeedHudText = $"{actual:0.0}x";
+        ShowHudFeedback(HudFeedbackKind.Speed, "\uEC48", $"{actual:0.0}x");
+    }
+
+    private void ApplyPlaybackRate(float rate)
     {
         rate = (float)Math.Round(Math.Clamp(rate, 0.1f, 2.0f), 1);
         _playerService.SetPlaybackRate(rate);
-        PlaybackRate = rate;
-        ShowSpeedHud($"{rate:0.0}x");
+        PlaybackRate = (float)Math.Round(Math.Clamp(_playerService.PlaybackRate, 0.1f, 2.0f), 1);
+    }
+
+    public void SetPlaybackRate(float rate)
+    {
+        ApplyPlaybackRate(rate);
+        ShowSpeedHud($"{PlaybackRate:0.0}x");
         TriggerInteraction();
-        IsSpeedFeedbackVisible = false;
+        HideHudFeedback(immediate: true);
     }
 
     public void ShowSpeedFeedback(string text)
     {
-        SpeedFeedbackText = text;
-        IsSpeedFeedbackVisible = true;
-        _speedFeedbackTimer?.Dispose();
-        _speedFeedbackTimer = new System.Threading.Timer(_ =>
-        {
-            RunOnUi(() => IsSpeedFeedbackVisible = false);
-        }, null, 1800, System.Threading.Timeout.Infinite);
+        ShowHudFeedback(HudFeedbackKind.Speed, "\uEC48", text);
     }
 
     private void ShowSpeedHud(string text)
@@ -2071,8 +2208,7 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         {
             _playerService.Stop();
         }
-        _volumeFeedbackTimer?.Dispose();
-        _speedFeedbackTimer?.Dispose();
+        HideHudFeedback(immediate: true);
         _speedHudTimer?.Dispose();
         _saveProgressLock.Dispose();
     }

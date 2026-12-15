@@ -638,7 +638,7 @@
                                    FontSize="30"
                                    FontWeight="Bold"
                                    Foreground="{ThemeResource AppTextPrimaryBrush}" />
-                        <TextBlock Text="Customize River's playback layout, appearance and Minimal HUD size. Changes apply live during playback without affecting video or audio."
+                        <TextBlock Text="Customize River's playback layout, appearance and HUD size. Changes apply live during playback without affecting video or audio."
                                    FontSize="13"
                                    Foreground="{ThemeResource AppTextSecondaryBrush}"
                                    TextWrapping="Wrap"
@@ -1178,30 +1178,18 @@
                                 </Border>
                             </Grid>
 
-                            <TextBlock Text="Scale the Minimal HUD and its interactive hit targets from 50% to 150%. Classic remains at its original 100% geometry."
+                            <TextBlock Text="Scale the player HUD and its interactive hit targets from 50% to 150% in both Classic and Minimal modes. New installations start at the recommended 75%; a size you have already chosen is kept."
                                        FontSize="12.5"
                                        Foreground="{ThemeResource AppTextSecondaryBrush}"
                                        TextWrapping="Wrap"
                                        LineHeight="18" />
 
                             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                    <TextBlock Text="50%"
-                                               FontSize="11"
-                                               Foreground="{ThemeResource AppTextSecondaryBrush}"
-                                               VerticalAlignment="Center" />
-                                    <Border Background="#22FFFFFF"
-                                            BorderBrush="#30FFFFFF"
-                                            BorderThickness="1"
-                                            CornerRadius="8"
-                                            Padding="7,2"
-                                            VerticalAlignment="Center">
-                                        <TextBlock Text="Recommended"
-                                                   FontSize="10"
-                                                   FontWeight="SemiBold"
-                                                   Foreground="{ThemeResource AppTextSecondaryBrush}" />
-                                    </Border>
-                                </StackPanel>
+                                <TextBlock Text="50%"
+                                           FontSize="11"
+                                           Foreground="{ThemeResource AppTextSecondaryBrush}"
+                                           VerticalAlignment="Center" />
+
                                 <Slider x:Name="MinimalHudSizeSlider"
                                         Grid.Column="1"
                                         Minimum="50"
@@ -1210,13 +1198,32 @@
                                         Value="{x:Bind ViewModel.PlayerHudSizeValue, Mode=TwoWay}"
                                         HorizontalAlignment="Stretch"
                                         VerticalAlignment="Center"
-                                        AutomationProperties.Name="Minimal HUD size" />
+                                        AutomationProperties.Name="Player HUD size" />
+
                                 <TextBlock Grid.Column="2"
                                            Text="150%"
                                            FontSize="11"
                                            Foreground="{ThemeResource AppTextSecondaryBrush}"
                                            VerticalAlignment="Center" />
                             </Grid>
+
+                            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <Border Background="#22FFFFFF"
+                                        BorderBrush="#30FFFFFF"
+                                        BorderThickness="1"
+                                        CornerRadius="8"
+                                        Padding="7,2"
+                                        VerticalAlignment="Center">
+                                    <TextBlock Text="Recommended 75%"
+                                               FontSize="10"
+                                               FontWeight="SemiBold"
+                                               Foreground="{ThemeResource AppTextSecondaryBrush}" />
+                                </Border>
+                                <TextBlock Text="{x:Bind ViewModel.PlayerHudSizeRecommendedHint, Mode=OneWay}"
+                                           FontSize="10"
+                                           Foreground="{ThemeResource AppTextSecondaryBrush}"
+                                           VerticalAlignment="Center" />
+                            </StackPanel>
 
                             <TextBlock Text="Changes apply live to all open playback windows and are remembered for future playback."
                                        FontSize="11.5"

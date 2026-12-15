@@ -38,6 +38,9 @@ public sealed partial class PlayerView : UserControl
     private bool _isViewLoaded;
     private bool _isPlaybackWindowActive;
     private Storyboard? _minimalHudStoryboard;
+    private Storyboard? _hudFeedbackStoryboard;
+    private Storyboard? _audioMenuStoryboard;
+    private Storyboard? _subtitleMenuStoryboard;
     private static readonly PlaybackCursorCoordinator<PlayerView> CursorCoordinator = new(SetNativeCursorVisible);
     private IntPtr _cursorWindowHandle;
 
@@ -193,6 +196,7 @@ public sealed partial class PlayerView : UserControl
         if (d is PlayerView view)
         {
             view.DetachViewModelEvents();
+            view.ResetTransientVisuals();
             view.DataContext = e.NewValue;
             if (e.NewValue is PlayerViewModel nextVm)
             {
@@ -202,6 +206,7 @@ public sealed partial class PlayerView : UserControl
                 {
                     view.UpdateMinimalHudVisibility(nextVm.IsMinimalHudVisible, animate: true);
                 }
+                view.SyncTransientOverlays(nextVm);
             }
             if (view.Visibility == Visibility.Visible)
             {
@@ -284,6 +289,42 @@ public sealed partial class PlayerView : UserControl
             }
         }
 
+        if (string.Equals(e.PropertyName, nameof(PlayerViewModel.IsHudFeedbackVisible), StringComparison.Ordinal))
+        {
+            void UpdateFeedback()
+            {
+                UpdateHudFeedbackAnimation(vm.IsHudFeedbackVisible);
+            }
+
+            if (DispatcherQueue != null && !DispatcherQueue.HasThreadAccess)
+            {
+                DispatcherQueue.TryEnqueue(UpdateFeedback);
+            }
+            else
+            {
+                UpdateFeedback();
+            }
+        }
+
+        if (string.Equals(e.PropertyName, nameof(PlayerViewModel.IsAudioMenuOpen), StringComparison.Ordinal) ||
+            string.Equals(e.PropertyName, nameof(PlayerViewModel.IsSubtitleMenuOpen), StringComparison.Ordinal))
+        {
+            void UpdateMenus()
+            {
+                UpdateTrackMenuAnimation(AudioMenuPanel, vm.IsAudioMenuOpen, isAudioMenu: true);
+                UpdateTrackMenuAnimation(SubtitleMenuPanel, vm.IsSubtitleMenuOpen, isAudioMenu: false);
+            }
+
+            if (DispatcherQueue != null && !DispatcherQueue.HasThreadAccess)
+            {
+                DispatcherQueue.TryEnqueue(UpdateMenus);
+            }
+            else
+            {
+                UpdateMenus();
+            }
+        }
+
         if (string.Equals(e.PropertyName, nameof(PlayerViewModel.IsMinimalHudVisible), StringComparison.Ordinal))
         {
             void UpdateMinimalHud()
@@ -300,6 +341,329 @@ public sealed partial class PlayerView : UserControl
                 UpdateMinimalHud();
             }
         }
+    }
+
+    /// <summary>
+    /// Gives the audio and subtitle menus the same subtle entrance motion as the HUD: a short fade
+    /// with a small upward rise. Collapsed panels are not animated, so nothing runs while they are closed.
+    /// </summary>
+    private void UpdateTrackMenuAnimation(Border? panel, bool isOpen, bool isAudioMenu)
+    {
+        if (panel == null)
+        {
+            return;
+        }
+
+        if (panel.RenderTransform is not CompositeTransform transform)
+        {
+            transform = new CompositeTransform();
+            panel.RenderTransformOrigin = new Windows.Foundation.Point(0.5, 1.0);
+            panel.RenderTransform = transform;
+        }
+
+        var previousStoryboard = isAudioMenu ? _audioMenuStoryboard : _subtitleMenuStoryboard;
+        SetMenuStoryboard(isAudioMenu, null);
+        previousStoryboard?.Stop();
+
+        ApplyTrackMenuAppearance(panel);
+
+        if (isOpen)
+        {
+            if (panel.Visibility == Visibility.Visible &&
+                panel.Opacity >= 0.999 &&
+                Math.Abs(transform.TranslateY) < 0.001)
+            {
+                panel.IsHitTestVisible = true;
+                return;
+            }
+
+            if (panel.Visibility == Visibility.Collapsed)
+            {
+                panel.Opacity = 0;
+                transform.TranslateY = 8;
+                panel.Visibility = Visibility.Visible;
+            }
+            panel.IsHitTestVisible = true;
+        }
+        else
+        {
+            panel.IsHitTestVisible = false;
+            if (panel.Visibility == Visibility.Collapsed)
+            {
+                panel.Opacity = 0;
+                transform.TranslateY = 8;
+                return;
+            }
+        }
+
+        var storyboard = new Storyboard();
+        var duration = new Duration(TimeSpan.FromMilliseconds(isOpen ? 170 : 140));
+        var easing = new CubicEase { EasingMode = isOpen ? EasingMode.EaseOut : EasingMode.EaseIn };
+
+        var opacityAnimation = new DoubleAnimation
+        {
+            From = panel.Opacity,
+            To = isOpen ? 1 : 0,
+            Duration = duration,
+            EasingFunction = easing
+        };
+        Storyboard.SetTarget(opacityAnimation, panel);
+        Storyboard.SetTargetProperty(opacityAnimation, "Opacity");
+        storyboard.Children.Add(opacityAnimation);
+
+        var translateAnimation = new DoubleAnimation
+        {
+            From = transform.TranslateY,
+            To = isOpen ? 0 : 8,
+            Duration = duration,
+            EasingFunction = easing
+        };
+        Storyboard.SetTarget(translateAnimation, transform);
+        Storyboard.SetTargetProperty(translateAnimation, "TranslateY");
+        storyboard.Children.Add(translateAnimation);
+
+        SetMenuStoryboard(isAudioMenu, storyboard);
+        storyboard.Completed += (_, _) =>
+        {
+            if (!ReferenceEquals(isAudioMenu ? _audioMenuStoryboard : _subtitleMenuStoryboard, storyboard))
+            {
+                return;
+            }
+
+            SetMenuStoryboard(isAudioMenu, null);
+            if (isOpen)
+            {
+                panel.Opacity = 1;
+                transform.TranslateY = 0;
+                panel.IsHitTestVisible = true;
+            }
+            else
+            {
+                panel.Opacity = 0;
+                transform.TranslateY = 8;
+                panel.Visibility = Visibility.Collapsed;
+            }
+        };
+        storyboard.Begin();
+    }
+
+    private void SetMenuStoryboard(bool isAudioMenu, Storyboard? storyboard)
+    {
+        if (isAudioMenu)
+        {
+            _audioMenuStoryboard = storyboard;
+        }
+        else
+        {
+            _subtitleMenuStoryboard = storyboard;
+        }
+    }
+
+    /// <summary>
+    /// Matches the audio and subtitle menu surfaces to the active HUD appearance, so they read as an
+    /// extension of the HUD instead of a separate dialog. No third style is introduced.
+    /// </summary>
+    private void ApplyTrackMenuAppearance(Border? panel)
+    {
+        if (panel == null)
+        {
+            return;
+        }
+
+        bool isTransparent = ViewModel?.HudAppearance == PlayerHudAppearance.Transparent;
+        panel.Background = isTransparent
+            ? this.Resources["LiquidGlassFlyoutSurfaceBrush"] as Brush
+            : this.Resources["HudTintedPillBrush"] as Brush;
+        panel.BorderBrush = isTransparent
+            ? this.Resources["LiquidGlassBorderBrush"] as Brush
+            : this.Resources["HudTintedPillBorderBrush"] as Brush;
+    }
+
+    private void SyncTransientOverlays(PlayerViewModel? vm)
+    {
+        SyncTrackMenus(vm);
+        UpdateHudFeedbackAnimation(vm?.IsHudFeedbackVisible == true);
+    }
+
+    private void SyncTrackMenus(PlayerViewModel? vm)
+    {
+        UpdateTrackMenuAnimation(AudioMenuPanel, vm?.IsAudioMenuOpen == true, isAudioMenu: true);
+        UpdateTrackMenuAnimation(SubtitleMenuPanel, vm?.IsSubtitleMenuOpen == true, isAudioMenu: false);
+    }
+
+    private void ResetTransientVisuals()
+    {
+        _hudFeedbackStoryboard?.Stop();
+        _hudFeedbackStoryboard = null;
+        _audioMenuStoryboard?.Stop();
+        _audioMenuStoryboard = null;
+        _subtitleMenuStoryboard?.Stop();
+        _subtitleMenuStoryboard = null;
+
+        if (HudFeedbackIndicator != null)
+        {
+            HudFeedbackIndicator.Opacity = 0;
+            HudFeedbackIndicator.Visibility = Visibility.Collapsed;
+        }
+        if (HudFeedbackTransform != null)
+        {
+            HudFeedbackTransform.ScaleX = 0.92;
+            HudFeedbackTransform.ScaleY = 0.92;
+            HudFeedbackTransform.TranslateY = 6;
+        }
+        ResetMenuPanel(AudioMenuPanel);
+        ResetMenuPanel(SubtitleMenuPanel);
+    }
+
+    private static void ResetMenuPanel(Border? panel)
+    {
+        if (panel == null)
+        {
+            return;
+        }
+
+        panel.Opacity = 0;
+        panel.IsHitTestVisible = false;
+        panel.Visibility = Visibility.Collapsed;
+        if (panel.RenderTransform is CompositeTransform transform)
+        {
+            transform.TranslateY = 8;
+        }
+    }
+
+    /// <summary>
+    /// Animates the compact keyboard-feedback indicator: a short scale/opacity entrance and a
+    /// fade with a slight downward drift on dismissal. Only driven by state changes, so nothing
+    /// animates while the indicator is hidden.
+    /// </summary>
+    private void UpdateHudFeedbackAnimation(bool isVisible)
+    {
+        if (HudFeedbackIndicator == null || HudFeedbackTransform == null)
+        {
+            return;
+        }
+
+        var previousStoryboard = _hudFeedbackStoryboard;
+        _hudFeedbackStoryboard = null;
+        previousStoryboard?.Stop();
+
+        // Keep the indicator's own HUD appearance consistent with the active theme
+        ApplyFeedbackAppearance();
+
+        if (isVisible)
+        {
+            if (HudFeedbackIndicator.Visibility == Visibility.Collapsed)
+            {
+                HudFeedbackIndicator.Opacity = 0;
+                HudFeedbackTransform.ScaleX = 0.92;
+                HudFeedbackTransform.ScaleY = 0.92;
+                HudFeedbackTransform.TranslateY = 6;
+                HudFeedbackIndicator.Visibility = Visibility.Visible;
+            }
+        }
+        else if (HudFeedbackIndicator.Visibility == Visibility.Collapsed)
+        {
+            return;
+        }
+
+        var storyboard = new Storyboard();
+        var duration = new Duration(TimeSpan.FromMilliseconds(isVisible ? 160 : 180));
+        var easing = new CubicEase { EasingMode = isVisible ? EasingMode.EaseOut : EasingMode.EaseIn };
+
+        double targetOpacity = isVisible ? 1 : 0;
+        double targetScale = isVisible ? 1 : 0.96;
+        double targetTranslate = isVisible ? 0 : 4;
+
+        var opacityAnimation = new DoubleAnimation
+        {
+            From = HudFeedbackIndicator.Opacity,
+            To = targetOpacity,
+            Duration = duration,
+            EasingFunction = easing
+        };
+        Storyboard.SetTarget(opacityAnimation, HudFeedbackIndicator);
+        Storyboard.SetTargetProperty(opacityAnimation, "Opacity");
+        storyboard.Children.Add(opacityAnimation);
+
+        var scaleXAnimation = new DoubleAnimation
+        {
+            From = HudFeedbackTransform.ScaleX,
+            To = targetScale,
+            Duration = duration,
+            EasingFunction = easing
+        };
+        Storyboard.SetTarget(scaleXAnimation, HudFeedbackTransform);
+        Storyboard.SetTargetProperty(scaleXAnimation, "ScaleX");
+        storyboard.Children.Add(scaleXAnimation);
+
+        var scaleYAnimation = new DoubleAnimation
+        {
+            From = HudFeedbackTransform.ScaleY,
+            To = targetScale,
+            Duration = duration,
+            EasingFunction = easing
+        };
+        Storyboard.SetTarget(scaleYAnimation, HudFeedbackTransform);
+        Storyboard.SetTargetProperty(scaleYAnimation, "ScaleY");
+        storyboard.Children.Add(scaleYAnimation);
+
+        var translateAnimation = new DoubleAnimation
+        {
+            From = HudFeedbackTransform.TranslateY,
+            To = targetTranslate,
+            Duration = duration,
+            EasingFunction = easing
+        };
+        Storyboard.SetTarget(translateAnimation, HudFeedbackTransform);
+        Storyboard.SetTargetProperty(translateAnimation, "TranslateY");
+        storyboard.Children.Add(translateAnimation);
+
+        _hudFeedbackStoryboard = storyboard;
+        storyboard.Completed += (_, _) =>
+        {
+            if (!ReferenceEquals(_hudFeedbackStoryboard, storyboard))
+            {
+                return;
+            }
+
+            _hudFeedbackStoryboard = null;
+            if (isVisible)
+            {
+                HudFeedbackIndicator.Opacity = 1;
+                HudFeedbackTransform.ScaleX = 1;
+                HudFeedbackTransform.ScaleY = 1;
+                HudFeedbackTransform.TranslateY = 0;
+            }
+            else
+            {
+                HudFeedbackIndicator.Opacity = 0;
+                HudFeedbackTransform.ScaleX = 0.92;
+                HudFeedbackTransform.ScaleY = 0.92;
+                HudFeedbackTransform.TranslateY = 6;
+                HudFeedbackIndicator.Visibility = Visibility.Collapsed;
+            }
+        };
+        storyboard.Begin();
+    }
+
+    /// <summary>
+    /// Matches the feedback indicator surface to the active HUD appearance so it never reads as a
+    /// third, unrelated style.
+    /// </summary>
+    private void ApplyFeedbackAppearance()
+    {
+        if (HudFeedbackIndicator == null)
+        {
+            return;
+        }
+
+        bool isTransparent = ViewModel?.HudAppearance == PlayerHudAppearance.Transparent;
+        HudFeedbackIndicator.Background = isTransparent
+            ? this.Resources["LiquidGlassSurfaceBrush"] as Brush
+            : this.Resources["HudTintedPillBrush"] as Brush;
+        HudFeedbackIndicator.BorderBrush = isTransparent
+            ? this.Resources["LiquidGlassBorderBrush"] as Brush
+            : this.Resources["HudTintedPillBorderBrush"] as Brush;
     }
 
     private void ApplyHudAppearance(PlayerHudAppearance appearance)
@@ -404,6 +768,11 @@ public sealed partial class PlayerView : UserControl
                 ? this.Resources["LiquidGlassBorderBrush"] as Brush
                 : this.Resources["HudTintedPillBorderBrush"] as Brush;
         }
+
+        // Track menus and keyboard feedback follow the same active appearance.
+        ApplyTrackMenuAppearance(AudioMenuPanel);
+        ApplyTrackMenuAppearance(SubtitleMenuPanel);
+        ApplyFeedbackAppearance();
     }
 
     private void UpdateMinimalHudVisibility(bool isVisible, bool animate)
@@ -667,10 +1036,12 @@ public sealed partial class PlayerView : UserControl
             AttachViewModelEvents(ViewModel);
             ApplyHudAppearance(ViewModel.HudAppearance);
             UpdateMinimalHudVisibility(ViewModel.IsMinimalHudVisible, animate: true);
+            SyncTransientOverlays(ViewModel);
         }
         else
         {
             UpdateMinimalHudVisibility(false, animate: false);
+            SyncTransientOverlays(null);
         }
 
         if (this.Visibility == Visibility.Visible)
@@ -692,6 +1063,8 @@ public sealed partial class PlayerView : UserControl
         _isUserDraggingVolumeSlider = false;
         _lastMousePointerPosition = null;
         ViewModel?.StopHudInactivityTimer();
+        ViewModel?.HideHudFeedback(immediate: true);
+        ResetTransientVisuals();
         _subtitleMenuCloseTimer.Stop();
         UpdateMinimalHudVisibility(false, animate: false);
     }
@@ -711,6 +1084,7 @@ public sealed partial class PlayerView : UserControl
             {
                 UpdateMinimalHudVisibility(true, animate: true);
             }
+            SyncTransientOverlays(ViewModel);
             SynchronizeMouseCursor();
         }
         else
@@ -720,6 +1094,8 @@ public sealed partial class PlayerView : UserControl
             _lastMousePointerPosition = null;
             RestoreMouseCursor();
             ViewModel?.StopHudInactivityTimer();
+            ViewModel?.HideHudFeedback(immediate: true);
+            ResetTransientVisuals();
             _subtitleMenuCloseTimer.Stop();
             UpdateMinimalHudVisibility(false, animate: false);
         }
@@ -978,45 +1354,65 @@ public sealed partial class PlayerView : UserControl
             return;
         }
 
-        ResetInactivityTimer();
         var vm = ViewModel;
         if (vm == null) return;
+
+        // Routine adjustments report through the compact indicator instead of the full HUD, so the
+        // HUD inactivity timer is only touched by keys that genuinely change what the HUD shows.
+        switch (e.Key)
+        {
+            case VirtualKey.Up:
+                vm.StepVolume(5);
+                e.Handled = true;
+                return;
+
+            case VirtualKey.Down:
+                vm.StepVolume(-5);
+                e.Handled = true;
+                return;
+
+            case VirtualKey.J:
+                vm.StepSeek(-10000);
+                e.Handled = true;
+                return;
+
+            case VirtualKey.L:
+                vm.StepSeek(10000);
+                e.Handled = true;
+                return;
+
+            case VirtualKey.Left:
+                vm.StepSeek(-5000);
+                e.Handled = true;
+                return;
+
+            case VirtualKey.Right:
+                vm.StepSeek(5000);
+                e.Handled = true;
+                return;
+
+            case (VirtualKey)187:
+            case (VirtualKey)221:
+            case VirtualKey.Add:
+                vm.StepSpeed(0.1f);
+                e.Handled = true;
+                return;
+
+            case (VirtualKey)189:
+            case (VirtualKey)219:
+            case VirtualKey.Subtract:
+                vm.StepSpeed(-0.1f);
+                e.Handled = true;
+                return;
+        }
+
+        ResetInactivityTimer();
 
         switch (e.Key)
         {
             case VirtualKey.Space:
             case VirtualKey.K:
                 vm.PlayPauseCommand.Execute(null);
-                e.Handled = true;
-                break;
-
-            case VirtualKey.J:
-                vm.SeekBackwardCommand.Execute(null); // 10s backward
-                e.Handled = true;
-                break;
-
-            case VirtualKey.L:
-                vm.SeekForwardCommand.Execute(null); // 10s forward
-                e.Handled = true;
-                break;
-
-            case VirtualKey.Left:
-                vm.SeekBackward5sCommand.Execute(null); // 5s backward (YouTube standard)
-                e.Handled = true;
-                break;
-
-            case VirtualKey.Right:
-                vm.SeekForward5sCommand.Execute(null); // 5s forward (YouTube standard)
-                e.Handled = true;
-                break;
-
-            case VirtualKey.Up:
-                vm.IncreaseVolume(5);
-                e.Handled = true;
-                break;
-
-            case VirtualKey.Down:
-                vm.DecreaseVolume(5);
                 e.Handled = true;
                 break;
 
@@ -1035,21 +1431,6 @@ public sealed partial class PlayerView : UserControl
                 {
                     vm.NavigateHomeCommand.Execute(null);
                 }
-                e.Handled = true;
-                break;
-
-            // Speed Control Shortcuts: + / = / ] to speed up, - / _ / [ to slow down
-            case (VirtualKey)187:
-            case (VirtualKey)221:
-            case VirtualKey.Add:
-                vm.IncreaseSpeed();
-                e.Handled = true;
-                break;
-
-            case (VirtualKey)189:
-            case (VirtualKey)219:
-            case VirtualKey.Subtract:
-                vm.DecreaseSpeed();
                 e.Handled = true;
                 break;
 
