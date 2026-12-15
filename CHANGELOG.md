@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.1.0] - 2026-12-14 (River — Playback HUD & Controls Modernization, Stable)
+
+Official Stable release of River. It follows `2.0.1` on the Stable channel and includes the performance
+work first published in `2.1.0-beta.1` together with the playback HUD and controls refinements below.
+`2.1.0-beta.1` remains published as an opt-in Developer Beta. Local playback, online streaming, library
+data, settings, update channels and installer identity, paths and upgrade behaviour are unchanged.
+
+### Added
+- **Compact Keyboard Feedback**: Volume, seek and playback-speed keyboard adjustments now show a small animated indicator in a corner of the video using the active HUD Glass/Tinted appearance. It displays the actual resulting volume percentage (for example `105%`), seek direction and seconds (for example `+10s` or `-30s`), or playback speed (for example `1.5x`). Repeated input updates the same indicator and restarts its 0.75-second dismissal timer; the full HUD is not revealed, and each playback window reports its own state. Non-keyboard volume, seek and speed changes clear stale feedback.
+- **Modern Audio & Subtitle Menus**: Audio and subtitle track menus now share the HUD's Glass/Tinted surfaces, matching corner radii, typography and spacing, with a bright active-track dot, quiet inactive rows, hover/pressed states and subtle open/close animation. Existing embedded and external track selection, subtitle disabling (`Off`), audio delay controls and preferences are preserved.
+
+### Changed
+- **HUD Size Default**: New installations and users without a saved HUD size preference default to the recommended **75%** (previously 50%). Previously saved sizes, including 50%, are preserved unchanged. The configured size now scales both Classic and Minimal HUD modes from 50% to 150%. Settings shows the recommended default beside the size control.
+- **Keyboard Adjustment Path**: Volume, seek and playback-speed shortcuts now route through dedicated compact-feedback paths instead of the full HUD interaction path; existing shortcut keys, 5% volume steps, 5/10-second seek intervals and 0.1x-2.0x playback speed limits are unchanged.
+
+### Included from 2.1.0-beta.1
+- **Library Auto-Sync Cadence**: The 60-second cycle is a cheap scan-root and drive availability check. A full reconciliation runs shortly after startup, when an offline root returns, after a watcher error, or when the 15-minute safety interval (`ReconciliationIntervalSeconds`, default `900`) elapses. Real-time watcher detection is unchanged.
+- **Stable Media Timestamps**: Unchanged files no longer rewrite `LastScannedAt` or issue redundant database updates, so idle reconciliations do not reshuffle *Recently Added*. Restored files count as library changes without rewriting the timestamp.
+- **Batched Exclusion Lookups**: Persistent user exclusions are read once per import pass and matched in memory with unchanged normalized case-insensitive semantics, keeping the per-file lookup as fallback.
+- **Change-Aware Library Reloads**: Home, Movies, TV Shows and Settings skip full reloads when a sync changed nothing.
+- **Lazy Move-Detection Lists**: The moved/renamed-file matching list is built only when a new file needs matching.
+- **Ambient Settings Scene**: The water scene caps itself at 30 fps while unattended and keeps full frame rate while the pointer or celestial slider is in use.
+
+### Tests
+- Added and updated tests for the 75% default and saved-size preservation, Classic and Minimal HUD scaling, Glass/Tinted menu appearance and animation wiring, selection indicators, audio and subtitle track switching and disabling, compact volume/seek/speed feedback, repeated-input timeout restart, stale feedback cleanup, multi-window independence, window-close cleanup, and the existing library auto-sync/import regression coverage.
+
+### Known Limitations
+- Native Windows visual verification of the menus, HUD scaling and compact feedback indicators was not performed in this environment.
+- Real Windows before/after CPU, memory and disk profiling has not been performed; no measured performance improvement is claimed. The 900-second reconciliation interval and 30 fps ambient cap remain provisional until that profiling run, and the procedure is documented in [`docs/performance.md`](docs/performance.md).
+
+---
+
 ## [2.1.0-beta.1] - Unreleased (River — Idle CPU and Resource Reduction, Developer Beta)
 
 Opt-in **Developer Beta**, published as tag `v2.1.0-beta.1` and classified as Developer Beta by the updater, so
