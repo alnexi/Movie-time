@@ -509,6 +509,13 @@ public sealed class PlayerViewModelTests : IDisposable
         vm.SelectSubtitleTrackCommand.Execute(subTrack);
         Assert.Equal(1, _fakePlayer.LastSubtitleTrackId);
         Assert.False(vm.IsSubtitleMenuOpen);
+
+        // Selecting the Off track disables subtitles through the same existing path.
+        var offTrack = new PlayerTrackInfo(-1, "Off", "None", true);
+        vm.IsSubtitleMenuOpen = true;
+        vm.SelectSubtitleTrackCommand.Execute(offTrack);
+        Assert.Equal(-1, _fakePlayer.LastSubtitleTrackId);
+        Assert.False(vm.IsSubtitleMenuOpen);
     }
 
     [Fact]
@@ -679,7 +686,7 @@ public sealed class PlayerViewModelTests : IDisposable
         Assert.Equal(1.0f, vm.PlaybackRate);
         Assert.Equal("1.0x", vm.PlaybackRateDisplay);
 
-        // Increase speed
+        // Increase speed keeps the existing HUD path for the on-screen speed buttons
         vm.IncreaseSpeedCommand.Execute(null);
         Assert.Equal(1.1f, vm.PlaybackRate);
         Assert.Equal("1.1x", vm.PlaybackRateDisplay);
@@ -699,6 +706,201 @@ public sealed class PlayerViewModelTests : IDisposable
         // Lower clamp at 0.1x
         vm.SetPlaybackRate(0.05f);
         Assert.Equal(0.1f, vm.PlaybackRate);
+    }
+
+    [Fact]
+    public void KeyboardVolumeStep_ShowsResultingLevelWithoutRevealingTheFullHud()
+    {
+        var vm = CreateViewModel();
+        vm.IsControlsVisible = false;
+
+        vm.StepVolume(5);
+
+        Assert.Equal(105, vm.Volume);
+        Assert.False(vm.IsControlsVisible); // the full HUD must stay hidden
+        Assert.True(vm.IsHudFeedbackVisible);
+        Assert.Equal(HudFeedbackKind.Volume, vm.HudFeedbackKind);
+        Assert.Equal("105%", vm.HudFeedbackText);
+        Assert.Equal(vm.VolumeGlyph, vm.HudFeedbackGlyph);
+
+        vm.StepVolume(-5);
+        Assert.Equal(100, vm.Volume);
+        Assert.Equal("100%", vm.HudFeedbackText);
+    }
+
+    [Fact]
+    public void KeyboardSeekStep_ShowsDirectionAndActualSecondsWithoutRevealingTheFullHud()
+    {
+        var vm = CreateViewModel();
+        _fakePlayer.SimulateDurationChanged(120_000);
+        vm.SeekToRatio(0.5);
+        vm.IsControlsVisible = false;
+
+        vm.StepSeek(10000);
+
+        Assert.False(vm.IsControlsVisible);
+        Assert.Equal(70_000, vm.PositionMs);
+        Assert.Equal(10_000, _fakePlayer.LastSeekRelativeDelta);
+        Assert.True(vm.IsHudFeedbackVisible);
+        Assert.Equal(HudFeedbackKind.SeekForward, vm.HudFeedbackKind);
+        Assert.Equal("+10s", vm.HudFeedbackText);
+
+        vm.StepSeek(-5000);
+        Assert.Equal(HudFeedbackKind.SeekBackward, vm.HudFeedbackKind);
+        Assert.Equal("-5s", vm.HudFeedbackText);
+
+        vm.StepSeek(30000);
+        Assert.Equal(HudFeedbackKind.SeekForward, vm.HudFeedbackKind);
+        Assert.Equal("+30s", vm.HudFeedbackText);
+    }
+
+    [Fact]
+    public void RepeatedKeyboardInput_UpdatesTheSameIndicatorInsteadOfStacking()
+    {
+        var vm = CreateViewModel();
+
+        vm.StepVolume(5);
+        vm.StepVolume(5);
+        vm.StepVolume(5);
+
+        // One indicator, one property, always the latest value
+        Assert.True(vm.IsHudFeedbackVisible);
+        Assert.Equal("115%", vm.HudFeedbackText);
+        Assert.Equal(HudFeedbackKind.Volume, vm.HudFeedbackKind);
+    }
+
+    [Fact]
+    public void KeyboardSpeedStep_ShowsResultingRateWithoutRevealingTheFullHud()
+    {
+        var vm = CreateViewModel();
+        vm.IsControlsVisible = false;
+
+        vm.StepSpeed(0.1f);
+        Assert.Equal(1.1f, vm.PlaybackRate);
+        Assert.False(vm.IsControlsVisible);
+        Assert.True(vm.IsHudFeedbackVisible);
+        Assert.Equal(HudFeedbackKind.Speed, vm.HudFeedbackKind);
+        Assert.Equal("1.1x", vm.HudFeedbackText);
+
+        vm.StepSpeed(0.1f);
+        Assert.Equal(1.2f, vm.PlaybackRate);
+        Assert.Equal("1.2x", vm.HudFeedbackText);
+    }
+
+    [Fact]
+    public void KeyboardSpeedStep_ClampsAtLimitsAndReportsTheAcceptedRate()
+    {
+        var vm = CreateViewModel();
+        vm.IsControlsVisible = false;
+
+        vm.StepPlaybackRate(2.5f);
+        Assert.Equal(2.0f, vm.PlaybackRate);
+        Assert.Equal("2.0x", vm.HudFeedbackText);
+
+        vm.StepPlaybackRate(0.05f);
+        Assert.Equal(0.1f, vm.PlaybackRate);
+        Assert.Equal("0.1x", vm.HudFeedbackText);
+    }
+
+    [Fact]
+    public async Task KeyboardFeedback_RepeatedInputRestartsItsDismissalTimeout()
+    {
+        var vm = CreateViewModel();
+
+        vm.StepVolume(5);
+        await Task.Delay(350);
+        vm.StepVolume(5);
+
+        // 350 ms after the second input, the first timeout must not have dismissed the indicator.
+        await Task.Delay(350);
+        Assert.True(vm.IsHudFeedbackVisible);
+        Assert.Equal("110%", vm.HudFeedbackText);
+
+        await Task.Delay(550);
+        Assert.False(vm.IsHudFeedbackVisible);
+    }
+
+    [Fact]
+    public void NonKeyboardAdjustments_ClearStaleKeyboardFeedback()
+    {
+        var vm = CreateViewModel();
+        vm.IsControlsVisible = false;
+
+        vm.StepVolume(5);
+        Assert.True(vm.IsHudFeedbackVisible);
+        vm.SetVolume(90);
+        Assert.False(vm.IsHudFeedbackVisible);
+
+        vm.IsControlsVisible = false;
+        vm.StepSeek(10_000);
+        Assert.True(vm.IsHudFeedbackVisible);
+        vm.SeekRelative(5_000);
+        Assert.False(vm.IsHudFeedbackVisible);
+
+        vm.IsControlsVisible = false;
+        vm.StepSpeed(0.1f);
+        Assert.True(vm.IsHudFeedbackVisible);
+        vm.SetPlaybackRate(1.5f);
+        Assert.False(vm.IsHudFeedbackVisible);
+    }
+
+    [Fact]
+    public async Task KeyboardFeedback_HidesItselfAfterTheDismissalTimeout()
+    {
+        var vm = CreateViewModel();
+
+        vm.StepVolume(5);
+        Assert.True(vm.IsHudFeedbackVisible);
+
+        // Dismissal is a one-shot timer, not a polling loop
+        await Task.Delay(1200);
+
+        Assert.False(vm.IsHudFeedbackVisible);
+    }
+
+    [Fact]
+    public void KeyboardFeedback_IsCancelledWhenThePlaybackViewCloses()
+    {
+        var vm = CreateViewModel();
+
+        vm.StepSeek(10000);
+        Assert.True(vm.IsHudFeedbackVisible);
+
+        // Mirrors PlayerView tearing down on Unload or visibility loss
+        vm.HideHudFeedback(immediate: true);
+
+        Assert.False(vm.IsHudFeedbackVisible);
+
+        // Disposing must not leave a live timer behind or throw
+        vm.Dispose();
+    }
+
+    [Fact]
+    public void TwoPlaybackWindows_ReportTheirOwnFeedbackIndependently()
+    {
+        var first = CreateViewModel();
+        // Each playback window has its own player service, so its player events stay isolated too.
+        using var second = new PlayerViewModel(
+            new FakeVlcPlayerService(),
+            _movieRepository,
+            _mediaFileRepository,
+            _progressRepository,
+            NullLogger<PlayerViewModel>.Instance,
+            episodeRepository: _episodeRepository,
+            seriesRepository: _seriesRepository,
+            seasonRepository: _seasonRepository);
+
+        first.StepVolume(5);
+        Assert.Equal("105%", first.HudFeedbackText);
+        Assert.True(first.IsHudFeedbackVisible);
+
+        // The second window has not been touched: no feedback leaks across windows
+        Assert.False(second.IsHudFeedbackVisible);
+        Assert.NotEqual("105%", second.HudFeedbackText);
+
+        second.StepVolume(-5);
+        Assert.Equal("95%", second.HudFeedbackText);
+        Assert.Equal("105%", first.HudFeedbackText);
     }
 
     [Fact]

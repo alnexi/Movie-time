@@ -242,6 +242,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
             {
                 OnPropertyChanged(nameof(PlayerHudSizeValue));
                 OnPropertyChanged(nameof(PlayerHudSizeDisplay));
+                OnPropertyChanged(nameof(PlayerHudSizeRecommendedHint));
             }
         }
     }
@@ -253,6 +254,15 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
     }
 
     public string PlayerHudSizeDisplay => $"{PlayerHudSizePercent}%";
+
+    /// <summary>
+    /// Explains whether the current size is the recommended default or a saved custom choice,
+    /// so the recommended default is visible in Settings without overwriting a user's preference.
+    /// </summary>
+    public string PlayerHudSizeRecommendedHint =>
+        PlayerHudSizePercent == PlayerHudSizeHelper.Default
+            ? "Using the recommended default."
+            : $"Custom size (default is {PlayerHudSizeHelper.Default}%).";
 
     public async Task SetPlayerHudSizeAsync(int sizePercent)
     {

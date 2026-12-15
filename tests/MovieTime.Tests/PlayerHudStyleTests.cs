@@ -183,7 +183,7 @@ public sealed class PlayerHudStyleTests : IDisposable
         Assert.Equal(0.35, loaded.ThemeValue, precision: 2);
         Assert.True(loaded.ReducedMotion);
         Assert.False(loaded.AmbientAnimationEnabled);
-        Assert.Equal(50, loaded.PlayerHudSizePercent);
+        Assert.Equal(75, loaded.PlayerHudSizePercent);
     }
 
     [Theory]
@@ -478,24 +478,26 @@ public sealed class PlayerHudStyleTests : IDisposable
     }
 
     [Fact]
-    public async Task DefaultHudSize_Is50PercentAndPersistsAcrossRestarts()
+    public async Task DefaultHudSize_Is75PercentAndPersistsAcrossRestarts()
     {
-        Assert.Equal(50, PlayerHudSizeHelper.Default);
+        Assert.Equal(75, PlayerHudSizeHelper.Default);
         Assert.Equal(PlayerHudSizeHelper.Default, new ThemeSettings().PlayerHudSizePercent);
 
         var service = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
         var loaded = await service.LoadSettingsAsync();
-        Assert.Equal(50, loaded.PlayerHudSizePercent);
+        Assert.Equal(75, loaded.PlayerHudSizePercent);
 
         using (var settingsVm = CreateSettingsViewModel(service))
         {
-            Assert.Equal(50, settingsVm.PlayerHudSizePercent);
-            Assert.Equal(50, settingsVm.PlayerHudSizeValue);
-            Assert.Equal("50%", settingsVm.PlayerHudSizeDisplay);
+            Assert.Equal(75, settingsVm.PlayerHudSizePercent);
+            Assert.Equal(75, settingsVm.PlayerHudSizeValue);
+            Assert.Equal("75%", settingsVm.PlayerHudSizeDisplay);
+            Assert.Contains("recommended default", settingsVm.PlayerHudSizeRecommendedHint);
 
             await settingsVm.SetPlayerHudSizeAsync(135);
             Assert.Equal(135, settingsVm.PlayerHudSizePercent);
             Assert.Equal("135%", settingsVm.PlayerHudSizeDisplay);
+            Assert.Contains("Custom size", settingsVm.PlayerHudSizeRecommendedHint);
         }
 
         var restartedService = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
@@ -515,6 +517,23 @@ public sealed class PlayerHudStyleTests : IDisposable
         var loaded = await service.LoadSettingsAsync();
 
         Assert.Equal(100, loaded.PlayerHudSizePercent);
+    }
+
+    [Theory]
+    [InlineData(50)]
+    [InlineData(110)]
+    [InlineData(150)]
+    public async Task PreviouslySavedCustomHudSize_IsNeverOverwrittenByTheNewDefault(int savedSize)
+    {
+        _storagePathService.EnsureDirectoriesCreated();
+        await File.WriteAllTextAsync(
+            SettingsFile,
+            $"{{\"PlayerHudStyle\":\"Minimal\",\"PlayerHudSizePercent\":{savedSize}}}");
+
+        var service = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
+        var loaded = await service.LoadSettingsAsync();
+
+        Assert.Equal(savedSize, loaded.PlayerHudSizePercent);
     }
 
     [Fact]
@@ -595,13 +614,13 @@ public sealed class PlayerHudStyleTests : IDisposable
         var xaml = File.ReadAllText(FindRepositoryFile("src/MovieTime.App/Views/PlayerView.xaml"));
         int minimalHudStart = xaml.IndexOf("<Grid x:Name=\"MinimalHudRoot\"", StringComparison.Ordinal);
         int navigationStart = xaml.IndexOf("<StackPanel x:Name=\"PlaybackNavigationButtons\"", StringComparison.Ordinal);
-        int feedbackSectionStart = xaml.IndexOf("<!-- ================= 5.5 BOTTOM-RIGHT", StringComparison.Ordinal);
+        int nextOverlayStart = xaml.IndexOf("<!-- ================= NEXT EPISODE ACTION", StringComparison.Ordinal);
 
         Assert.True(minimalHudStart >= 0, "The Minimal HUD must exist.");
         Assert.True(navigationStart > minimalHudStart, "Navigation must be outside and after the bottom HUD root.");
-        Assert.True(feedbackSectionStart > navigationStart, "Navigation must remain a separate top-level overlay.");
+        Assert.True(nextOverlayStart > navigationStart, "Navigation must remain a separate top-level overlay.");
 
-        var navigation = xaml.Substring(navigationStart, feedbackSectionStart - navigationStart);
+        var navigation = xaml.Substring(navigationStart, nextOverlayStart - navigationStart);
         Assert.Contains("HorizontalAlignment=\"Left\"", navigation);
         Assert.Contains("VerticalAlignment=\"Top\"", navigation);
         Assert.Contains("Visibility=\"{x:Bind ViewModel.IsControlsVisible, Mode=OneWay}\"", navigation);
@@ -661,19 +680,82 @@ public sealed class PlayerHudStyleTests : IDisposable
     }
 
     [Fact]
-    public void RecommendedSettingsLabel_IsOnTheFiftyPercentOption()
+    public void RecommendedSettingsLabel_IsOnThe75PercentDefault()
     {
         var xaml = File.ReadAllText(FindRepositoryFile("src/MovieTime.App/Views/SettingsView.xaml"));
         var sizeCardIndex = xaml.IndexOf("<!-- HUD Size Card -->", StringComparison.Ordinal);
         Assert.True(sizeCardIndex >= 0, "The HUD Size card must exist in Settings.");
 
         var sizeCard = xaml.Substring(sizeCardIndex);
-        var fiftyIndex = sizeCard.IndexOf("Text=\"50%\"", StringComparison.Ordinal);
-        var recommendedIndex = sizeCard.IndexOf("Text=\"Recommended\"", StringComparison.Ordinal);
+        Assert.Contains("Text=\"Recommended 75%\"", sizeCard);
+        Assert.Contains("PlayerHudSizeRecommendedHint", sizeCard);
+        Assert.Contains("New installations start at the recommended 75%", sizeCard);
+        Assert.Contains("Text=\"50%\"", sizeCard);
+        Assert.Contains("Text=\"150%\"", sizeCard);
+    }
 
-        Assert.True(fiftyIndex >= 0, "The 50% HUD size label must exist in the HUD Size card.");
-        Assert.True(recommendedIndex > fiftyIndex, "Recommended must appear beside the 50% HUD size label.");
-        Assert.True(recommendedIndex - fiftyIndex < 800, "Recommended must sit in the same HUD size row as 50%.");
+    [Fact]
+    public void ClassicHud_UsesTheConfiguredHudSizeScale()
+    {
+        var xaml = File.ReadAllText(FindRepositoryFile("src/MovieTime.App/Views/PlayerView.xaml"));
+        int classicStart = xaml.IndexOf("<Grid x:Name=\"ClassicHudRoot\"", StringComparison.Ordinal);
+        int minimalStart = xaml.IndexOf("<!-- ================= 5.1 MINIMAL HUD", StringComparison.Ordinal);
+
+        Assert.True(classicStart >= 0, "The Classic HUD must exist.");
+        Assert.True(minimalStart > classicStart, "The Classic HUD must remain before the Minimal HUD.");
+        var classic = xaml.Substring(classicStart, minimalStart - classicStart);
+
+        Assert.Contains("RenderTransformOrigin=\"0.5,0.5\"", classic);
+        Assert.Contains("ScaleX=\"{x:Bind ViewModel.HudScale, Mode=OneWay}\"", classic);
+        Assert.Contains("ScaleY=\"{x:Bind ViewModel.HudScale, Mode=OneWay}\"", classic);
+    }
+
+    [Fact]
+    public void TrackMenus_UseSharedAppearanceBrushesAndAnimatedVisibility()
+    {
+        var xaml = File.ReadAllText(FindRepositoryFile("src/MovieTime.App/Views/PlayerView.xaml"));
+        int subtitleStart = xaml.IndexOf("<Border x:Name=\"SubtitleMenuPanel\"", StringComparison.Ordinal);
+        int audioStart = xaml.IndexOf("<Border x:Name=\"AudioMenuPanel\"", StringComparison.Ordinal);
+        Assert.True(subtitleStart >= 0 && audioStart > subtitleStart, "Both track menus must exist.");
+
+        var subtitle = xaml.Substring(subtitleStart, audioStart - subtitleStart);
+        Assert.Contains("CornerRadius=\"18\"", subtitle);
+        Assert.Contains("Visibility=\"Collapsed\"", subtitle);
+        Assert.DoesNotContain("IsSubtitleMenuOpen", subtitle);
+
+        int audioEnd = xaml.IndexOf("<!-- C. InSight", audioStart, StringComparison.Ordinal);
+        Assert.True(audioEnd > audioStart, "The audio menu must be bounded.");
+        var audio = xaml.Substring(audioStart, audioEnd - audioStart);
+        Assert.Contains("CornerRadius=\"18\"", audio);
+        Assert.Contains("Visibility=\"Collapsed\"", audio);
+        Assert.DoesNotContain("IsAudioMenuOpen", audio);
+
+        Assert.Contains("x:Key=\"TrackMenuItemStyle\"", xaml);
+        Assert.Equal(2, CountOccurrences(xaml, "<Button Style=\"{StaticResource TrackMenuItemStyle}\""));
+        Assert.Equal(2, CountOccurrences(xaml, "Opacity=\"{x:Bind SelectedDotOpacity}\""));
+        Assert.Equal(2, CountOccurrences(xaml, "Opacity=\"{x:Bind SelectedLabelOpacity}\""));
+
+        var codeBehind = File.ReadAllText(FindRepositoryFile("src/MovieTime.App/Views/PlayerView.xaml.cs"));
+        Assert.Contains("ApplyTrackMenuAppearance", codeBehind);
+        Assert.Contains("LiquidGlassFlyoutSurfaceBrush", codeBehind);
+        Assert.Contains("HudTintedPillBrush", codeBehind);
+        Assert.Contains("HudTintedPillBorderBrush", codeBehind);
+        Assert.Contains("UpdateTrackMenuAnimation", codeBehind);
+    }
+
+    [Fact]
+    public void PlayerTrackInfo_SelectionIndicatorsDistinguishActiveAndInactiveTracks()
+    {
+        var active = new PlayerTrackInfo(1, "English 5.1", "en", IsSelected: true);
+        var inactive = new PlayerTrackInfo(2, "Commentary", "en", IsSelected: false);
+
+        Assert.Equal(1.0, active.SelectedDotOpacity);
+        Assert.Equal(0.28, inactive.SelectedDotOpacity);
+        Assert.Equal(1.0, active.SelectedLabelOpacity);
+        Assert.Equal(0.82, inactive.SelectedLabelOpacity);
+        Assert.Equal("en", active.LanguageLabel);
+        Assert.Equal(string.Empty, new PlayerTrackInfo(-1, "Off", "None", true).LanguageLabel);
+        Assert.Equal(string.Empty, new PlayerTrackInfo(2, "Commentary", "Unknown", false).LanguageLabel);
     }
 
     private static int CountOccurrences(string value, string fragment)
@@ -725,18 +807,18 @@ public sealed class PlayerHudStyleTests : IDisposable
     [Fact]
     public void HudSize_NonFiniteValuesFallBackToDefault()
     {
-        Assert.Equal(50, PlayerHudSizeHelper.Sanitize(double.NaN));
-        Assert.Equal(50, PlayerHudSizeHelper.Sanitize(double.PositiveInfinity));
-        Assert.Equal(50, PlayerHudSizeHelper.Sanitize(double.NegativeInfinity));
+        Assert.Equal(75, PlayerHudSizeHelper.Sanitize(double.NaN));
+        Assert.Equal(75, PlayerHudSizeHelper.Sanitize(double.PositiveInfinity));
+        Assert.Equal(75, PlayerHudSizeHelper.Sanitize(double.NegativeInfinity));
     }
 
     [Theory]
     [InlineData(50, 0.5)]
     [InlineData(100, 1.0)]
     [InlineData(150, 1.5)]
-    public async Task HudSize_ScalesMinimalHudFromOneSharedScaleAt50_100_150(int sizePercent, double expectedScale)
+    public async Task HudSize_ScalesHudFromOneSharedScaleAt50_100_150(int sizePercent, double expectedScale)
     {
-        // Every Minimal HUD element is scaled by the one shared HudScale, so no element keeps its own size.
+        // Every HUD element is scaled by the one shared HudScale, so no element keeps its own size.
         var settingsService = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
         await settingsService.LoadSettingsAsync();
         await settingsService.UpdatePlayerHudSizeAsync(sizePercent);
@@ -748,9 +830,9 @@ public sealed class PlayerHudStyleTests : IDisposable
     }
 
     [Theory]
-    [InlineData("{\"ThemeValue\":0.4,\"PlayerHudAppearance\":\"Transparent\",\"PlayerHudStyle\":\"Minimal\",\"PlayerHudSizePercent\":\"invalid\"}", 50)]
-    [InlineData("{\"ThemeValue\":0.4,\"PlayerHudAppearance\":\"Transparent\",\"PlayerHudStyle\":\"Minimal\",\"PlayerHudSizePercent\":null}", 50)]
-    [InlineData("{\"ThemeValue\":0.4,\"PlayerHudAppearance\":\"Transparent\",\"PlayerHudStyle\":\"Minimal\",\"PlayerHudSizePercent\":{}}", 50)]
+    [InlineData("{\"ThemeValue\":0.4,\"PlayerHudAppearance\":\"Transparent\",\"PlayerHudStyle\":\"Minimal\",\"PlayerHudSizePercent\":\"invalid\"}", 75)]
+    [InlineData("{\"ThemeValue\":0.4,\"PlayerHudAppearance\":\"Transparent\",\"PlayerHudStyle\":\"Minimal\",\"PlayerHudSizePercent\":null}", 75)]
+    [InlineData("{\"ThemeValue\":0.4,\"PlayerHudAppearance\":\"Transparent\",\"PlayerHudStyle\":\"Minimal\",\"PlayerHudSizePercent\":{}}", 75)]
     [InlineData("{\"ThemeValue\":0.4,\"PlayerHudAppearance\":\"Transparent\",\"PlayerHudStyle\":\"Minimal\",\"PlayerHudSizePercent\":52}", 50)]
     [InlineData("{\"ThemeValue\":0.4,\"PlayerHudAppearance\":\"Transparent\",\"PlayerHudStyle\":\"Minimal\",\"PlayerHudSizePercent\":999}", 150)]
     public async Task InvalidHudSizeSettings_FallBackSafelyWithoutLosingOtherSettings(string json, int expectedSize)
