@@ -4,6 +4,7 @@ using System.IO;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging.Abstractions;
 using MovieTime.App.Common;
+using MovieTime.App.Services;
 using MovieTime.App.ViewModels;
 using MovieTime.Core.Database;
 using MovieTime.Core.Database.Repositories;
@@ -65,7 +66,8 @@ public sealed class PlayerViewModelTests : IDisposable
 
     private PlayerViewModel CreateViewModel(
         IDispatcherService? dispatcher = null,
-        IHudInactivityTimer? hudInactivityTimer = null)
+        IHudInactivityTimer? hudInactivityTimer = null,
+        PlaybackPowerManager? powerManager = null)
     {
         return new PlayerViewModel(
             _fakePlayer,
@@ -77,7 +79,123 @@ public sealed class PlayerViewModelTests : IDisposable
             episodeRepository: _episodeRepository,
             seriesRepository: _seriesRepository,
             seasonRepository: _seasonRepository,
-            hudInactivityTimer: hudInactivityTimer);
+            hudInactivityTimer: hudInactivityTimer,
+            powerManager: powerManager);
+    }
+
+    [Fact]
+    public async Task InitializeAsync_ExternalVideo_OffersBookmarkOnCloseWithItsActualPosition()
+    {
+        var clipPath = Path.Combine(_tempDir, "External.Clip.mp4");
+        File.WriteAllBytes(clipPath, new byte[16]);
+        using var vm = CreateViewModel();
+        ExternalPlaybackBookmark? created = null;
+        bool finished = false;
+        vm.ExternalPlaybackBookmarkCreated += bookmark => created = bookmark;
+        vm.ExternalPlaybackFinished += (source, online) => finished = true;
+
+        await vm.InitializeAsync(clipPath);
+        _fakePlayer.SimulateDurationChanged(600_000);
+        _fakePlayer.SimulatePositionChanged(60_000, 0.1f);
+        await vm.StopPlaybackAsync();
+
+        Assert.NotNull(created);
+        Assert.Equal(clipPath, created!.Source);
+        Assert.Equal("External.Clip", created.Title);
+        Assert.Equal(60_000, created.PositionMs);
+        Assert.False(created.IsOnline);
+        Assert.False(finished);
+        Assert.Equal(0, vm.MediaFileId);
+    }
+
+    [Fact]
+    public async Task CreateExternalBookmark_IsNullForRegisteredLibraryMedia()
+    {
+        var moviePath = Path.Combine(_tempDir, "Library.Movie.2020.mkv");
+        File.WriteAllBytes(moviePath, new byte[16]);
+        var movie = new Movie { Title = "Library Movie", ReleaseYear = 2020 };
+        await _movieRepository.InsertAsync(movie);
+        var mediaFile = new MediaFile
+        {
+            MovieId = movie.Id,
+            FilePath = moviePath,
+            FileName = "Library.Movie.2020.mkv",
+            FileExtension = ".mkv"
+        };
+        await _mediaFileRepository.InsertAsync(mediaFile);
+
+        using var vm = CreateViewModel();
+        await vm.InitializeAsync(moviePath, movie.Id);
+        _fakePlayer.SimulateDurationChanged(600_000);
+        _fakePlayer.SimulatePositionChanged(60_000, 0.1f);
+
+        Assert.Null(vm.CreateExternalBookmark());
+    }
+
+    [Fact]
+    public async Task ExternalPlaybackFinished_IsRaisedWhenAnExternalVideoEnds()
+    {
+        var clipPath = Path.Combine(_tempDir, "External.Ended.mkv");
+        File.WriteAllBytes(clipPath, new byte[16]);
+        using var vm = CreateViewModel();
+        string? finishedSource = null;
+        bool? finishedOnline = null;
+        vm.ExternalPlaybackFinished += (source, online) => { finishedSource = source; finishedOnline = online; };
+
+        await vm.InitializeAsync(clipPath);
+        _fakePlayer.SimulateDurationChanged(120_000);
+        _fakePlayer.SimulatePositionChanged(119_000, 0.99f);
+        _fakePlayer.SimulateMediaEnded();
+
+        Assert.Equal(clipPath, finishedSource);
+        Assert.False(finishedOnline);
+    }
+
+    [Fact]
+    public async Task PlaybackPowerManager_FollowsThisPlayersPlayingStateAndReleasesOnDispose()
+    {
+        var request = new FakePowerRequest();
+        var powerManager = new PlaybackPowerManager(request);
+        var clipPath = Path.Combine(_tempDir, "External.Power.mkv");
+        File.WriteAllBytes(clipPath, new byte[16]);
+        using var vm = CreateViewModel(powerManager: powerManager);
+
+        await vm.InitializeAsync(clipPath);
+        Assert.True(request.IsHeld);
+
+        _fakePlayer.Pause();
+        Assert.False(request.IsHeld);
+
+        _fakePlayer.Play();
+        Assert.True(request.IsHeld);
+
+        await vm.StopPlaybackAsync();
+        Assert.False(request.IsHeld);
+    }
+
+    private sealed class FakePowerRequest : IPlaybackPowerRequest
+    {
+        public int Acquires { get; private set; }
+        public int Releases { get; private set; }
+        public bool IsHeld => Acquires > Releases;
+
+        public IDisposable? Acquire()
+        {
+            Acquires++;
+            return new Lease(this);
+        }
+
+        private sealed class Lease(FakePowerRequest owner) : IDisposable
+        {
+            private bool _disposed;
+
+            public void Dispose()
+            {
+                if (_disposed) return;
+                _disposed = true;
+                owner.Releases++;
+            }
+        }
     }
 
     [Theory]
@@ -192,12 +310,13 @@ public sealed class PlayerViewModelTests : IDisposable
         await vm.InitializeAsync(sequence.CurrentFilePath, episodeId: sequence.CurrentEpisodeId);
         _fakePlayer.Pause();
         _fakePlayer.SimulateDurationChanged(300_000);
-        _fakePlayer.SimulatePositionChanged(209_999, 209_999f / 300_000f);
+        // 180 s before the end is 120 000 ms into a 300 000 ms episode.
+        _fakePlayer.SimulatePositionChanged(119_999, 119_999f / 300_000f);
 
         Assert.False(vm.IsPlaying);
         Assert.False(vm.IsNextEpisodeButtonVisible);
 
-        _fakePlayer.SimulatePositionChanged(210_000, 0.7f);
+        _fakePlayer.SimulatePositionChanged(120_000, 0.4f);
         Assert.True(vm.IsNextEpisodeButtonVisible);
         vm.IsControlsVisible = false;
         Assert.True(vm.IsNextEpisodeButtonVisible);
@@ -205,9 +324,24 @@ public sealed class PlayerViewModelTests : IDisposable
         vm.SetPlaybackRate(2.0f);
         Assert.True(vm.IsNextEpisodeButtonVisible);
 
-        vm.SeekToRatio(0.5);
+        // Seeking back before the final three minutes hides it again.
+        vm.SeekToRatio(0.3);
         Assert.False(vm.IsNextEpisodeButtonVisible);
         vm.SeekToRatio(0.8);
+        Assert.True(vm.IsNextEpisodeButtonVisible);
+    }
+
+    [Fact]
+    public async Task NextEpisodeButtonVisibility_ShowsImmediatelyForEpisodesShorterThanTheWindow()
+    {
+        var sequence = await CreateEpisodeSequenceAsync();
+        using var vm = CreateViewModel();
+        await vm.InitializeAsync(sequence.CurrentFilePath, episodeId: sequence.CurrentEpisodeId);
+
+        // A 100 s episode is always inside the final three minutes, so the button is available from the start.
+        _fakePlayer.SimulateDurationChanged(100_000);
+        _fakePlayer.SimulatePositionChanged(0, 0f);
+
         Assert.True(vm.IsNextEpisodeButtonVisible);
     }
 
@@ -1622,6 +1756,11 @@ internal sealed class FakeVlcPlayerService : IVlcPlayerService
     {
         LastSubtitleTrackId = trackId;
         return true;
+    }
+
+    public void SimulateMediaEnded()
+    {
+        MediaEnded?.Invoke();
     }
 
     public void Dispose()

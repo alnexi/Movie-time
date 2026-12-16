@@ -35,6 +35,7 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
     private readonly IThemeSettingsService? _themeSettingsService;
     private readonly ILogger<PlayerViewModel> _logger;
     private readonly IDispatcherService? _dispatcher;
+    private readonly MovieTime.App.Services.PlaybackPowerManager? _powerManager;
 
     private int _movieId;
     private int _episodeId;
@@ -81,7 +82,7 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
     private bool _isInfoOpen;
     private bool _isFullscreen;
     private PlayerHudAppearance _hudAppearance = PlayerHudAppearance.Tinted;
-    private PlayerHudStyle _hudStyle = PlayerHudStyle.Classic;
+    private PlayerHudStyle _hudStyle = PlayerHudStyleHelper.Default;
     private int _hudSizePercent = PlayerHudSizeHelper.Default;
     private readonly bool _canOverrideHudAppearance;
     private PlayerHudAppearance? _hudAppearanceOverride;
@@ -116,6 +117,8 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
 
     public event Action<string>? NavigationRequested;
     public event Action<bool>? FullscreenToggled;
+    public event Action<ExternalPlaybackBookmark>? ExternalPlaybackBookmarkCreated;
+    public event Action<string, bool>? ExternalPlaybackFinished;
 
     public int MovieId => _movieId;
     public int EpisodeId => _episodeId;
@@ -204,13 +207,20 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>
+    /// The Next Episode button appears during the final three minutes of an episode.
+    /// </summary>
+    private const long NextEpisodeWindowMs = 180_000;
+    private PlayerState _episodePlayerState;
+
     public bool IsNextEpisodeButtonVisible =>
+        (_episodePlayerState is PlayerState.Playing or PlayerState.Paused or PlayerState.Buffering) &&
         _episodeId > 0 &&
         _seriesId > 0 &&
         _nextEpisodeMediaFile != null &&
         _episodePlaybackDurationKnown &&
         _durationMs > 0 &&
-        Math.Max(0, _durationMs - _positionMs) <= 90_000;
+        Math.Max(0, _durationMs - _positionMs) <= NextEpisodeWindowMs;
 
     public bool IsPlaying
     {
@@ -654,9 +664,11 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         ISubtitleSettingsService? subtitleSettingsService = null,
         IHudInactivityTimer? hudInactivityTimer = null,
         IThemeSettingsService? themeSettingsService = null,
-        bool canOverrideHudAppearance = false)
+        bool canOverrideHudAppearance = false,
+        MovieTime.App.Services.PlaybackPowerManager? powerManager = null)
     {
         _playerService = playerService ?? throw new ArgumentNullException(nameof(playerService));
+        _powerManager = powerManager;
         _movieRepository = movieRepository ?? throw new ArgumentNullException(nameof(movieRepository));
         _mediaFileRepository = mediaFileRepository ?? throw new ArgumentNullException(nameof(mediaFileRepository));
         _progressRepository = progressRepository ?? throw new ArgumentNullException(nameof(progressRepository));
@@ -811,7 +823,7 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         }
     }
 
-    public async Task InitializeAsync(string filePath, int? movieId = null, int? episodeId = null)
+    public async Task InitializeAsync(string filePath, int? movieId = null, int? episodeId = null, long startPositionMs = 0)
     {
         var (sessionId, sessionCts) = BeginPlaybackSession();
         var sessionCt = sessionCts.Token;
@@ -824,6 +836,7 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         _seriesId = 0;
         _nextEpisodeMediaFile = null;
         _episodePlaybackDurationKnown = false;
+        _episodePlayerState = PlayerState.Opening;
         OnPropertyChanged(nameof(IsNextEpisodeButtonVisible));
 
         // Restore global persistent subtitle and HUD appearance preferences
@@ -894,9 +907,13 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
                 return;
             }
 
-            // 2. Check for saved resume position in SQLite
+            // 2. Check for saved resume position in SQLite (or an explicit resume position for a non-library video)
             long resumePositionMs = 0;
-            if (_mediaFileId > 0)
+            if (startPositionMs > 0)
+            {
+                resumePositionMs = startPositionMs;
+            }
+            else if (_mediaFileId > 0)
             {
                 var saved = await _progressRepository.GetByMediaFileIdAsync(_mediaFileId).ConfigureAwait(false);
                 if (!IsCurrentPlaybackSession(sessionId) || sessionCt.IsCancellationRequested)
@@ -949,7 +966,7 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         }
     }
 
-    public async Task InitializeOnlineAsync(OnlineMediaSource source)
+    public async Task InitializeOnlineAsync(OnlineMediaSource source, long startPositionMs = 0)
     {
         ArgumentNullException.ThrowIfNull(source);
         var (sessionId, sessionCts) = BeginPlaybackSession();
@@ -965,6 +982,7 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         _mediaFileId = 0;
         _nextEpisodeMediaFile = null;
         _episodePlaybackDurationKnown = false;
+        _episodePlayerState = PlayerState.Opening;
         _playlistQueue.Clear();
         _playlistIndex = -1;
         OnPropertyChanged(nameof(FilePath));
@@ -1041,7 +1059,7 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
                 return;
             }
 
-            var opened = await _playerService.OpenOnlineMediaAsync(source).ConfigureAwait(false);
+            var opened = await _playerService.OpenOnlineMediaAsync(source, startPositionMs).ConfigureAwait(false);
             if (!IsCurrentPlaybackSession(sessionId) || sessionCt.IsCancellationRequested)
             {
                 return;
@@ -1800,6 +1818,11 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
     {
         CancelPlaybackSession();
 
+        var externalBookmark = CreateExternalBookmark();
+        var isExternalSource = _mediaFileId <= 0 && !string.IsNullOrWhiteSpace(_filePath);
+        var externalSource = _filePath;
+        var externalIsOnline = _isOnlinePlayback;
+
         await _saveProgressLock.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -1824,6 +1847,20 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
 
             RunOnUi(() =>
             {
+                _episodePlayerState = _playerService.State;
+                OnPropertyChanged(nameof(IsNextEpisodeButtonVisible));
+                _powerManager?.SetPlaying(this, false);
+
+                // External videos are never imported into the library; the corner chip carries their resume point.
+                if (externalBookmark != null)
+                {
+                    ExternalPlaybackBookmarkCreated?.Invoke(externalBookmark);
+                }
+                else if (isExternalSource)
+                {
+                    ExternalPlaybackFinished?.Invoke(externalSource, externalIsOnline);
+                }
+
                 if (IsFullscreen)
                 {
                     IsFullscreen = false;
@@ -1832,6 +1869,24 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
             });
             _saveProgressLock.Release();
         }
+    }
+
+    /// <summary>
+    /// Returns a session-only Continue Watching bookmark when a non-library video is stopped mid-way.
+    /// Library media is handled by the SQLite Continue Watching row and returns null here.
+    /// </summary>
+    public ExternalPlaybackBookmark? CreateExternalBookmark()
+    {
+        var title = _isOnlinePlayback ? MovieTitle : Path.GetFileNameWithoutExtension(_filePath);
+        return ExternalPlaybackBookmark.TryCreate(
+            _filePath,
+            _isOnlinePlayback,
+            title,
+            _positionMs,
+            _durationMs,
+            _playerService.IsSeekable,
+            _mediaFileId,
+            _episodePlayerState);
     }
 
     public void StopPlayback()
@@ -1905,6 +1960,10 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
     {
         RunOnUi(() =>
         {
+            if (_disposed) return;
+            _powerManager?.SetPlaying(this, _playerService.State == PlayerState.Playing);
+            _episodePlayerState = state;
+            OnPropertyChanged(nameof(IsNextEpisodeButtonVisible));
             IsPlaying = state == PlayerState.Playing;
             if (state == PlayerState.Playing)
             {
@@ -2056,6 +2115,14 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         RunOnUi(async () =>
         {
             await SaveProgressAsync(isFinished: true);
+            _episodePlayerState = PlayerState.Ended;
+            OnPropertyChanged(nameof(IsNextEpisodeButtonVisible));
+            _powerManager?.SetPlaying(this, false);
+            if (_mediaFileId <= 0 && !string.IsNullOrWhiteSpace(_filePath))
+            {
+                ExternalPlaybackFinished?.Invoke(_filePath, _isOnlinePlayback);
+            }
+
             if (HasNextInPlaylist)
             {
                 await PlayNextInPlaylistAsync();
@@ -2204,6 +2271,7 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
 
         CancelPlaybackSession();
         UnhookPlayerEvents();
+        _powerManager?.SetPlaying(this, false);
         if (_playerService.State != PlayerState.Idle && _playerService.State != PlayerState.Stopped)
         {
             _playerService.Stop();

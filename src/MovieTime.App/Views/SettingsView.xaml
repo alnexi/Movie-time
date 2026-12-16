@@ -681,7 +681,7 @@
                                        LineHeight="18" />
 
                             <StackPanel Spacing="12">
-                                <!-- Option 1: Classic (Default) -->
+                                <!-- Option 1: Classic -->
                                 <Border Background="{ThemeResource AppGlassFillBrush}"
                                         BorderBrush="{ThemeResource AppBorderBrush}"
                                         BorderThickness="1"
@@ -701,17 +701,6 @@
                                                                FontSize="14"
                                                                FontWeight="SemiBold"
                                                                Foreground="{ThemeResource AppTextPrimaryBrush}" />
-                                                    <Border Background="#22FFFFFF"
-                                                            BorderBrush="#30FFFFFF"
-                                                            BorderThickness="1"
-                                                            CornerRadius="8"
-                                                            Padding="7,2"
-                                                            VerticalAlignment="Center">
-                                                        <TextBlock Text="Default"
-                                                                   FontSize="10"
-                                                                   FontWeight="SemiBold"
-                                                                   Foreground="{ThemeResource AppTextSecondaryBrush}" />
-                                                    </Border>
                                                 </StackPanel>
                                                 <TextBlock Text="River's current HUD: tips in the corners, centered transport, title and scrubber below. Unchanged."
                                                            FontSize="12"
@@ -799,10 +788,23 @@
                                                  AutomationProperties.Name="Minimal">
                                         <Grid ColumnDefinitions="*,Auto" Margin="6,0,0,0">
                                             <StackPanel Grid.Column="0" Spacing="4" VerticalAlignment="Center" Margin="0,0,20,0">
-                                                <TextBlock Text="Minimal"
-                                                           FontSize="14"
-                                                           FontWeight="SemiBold"
-                                                           Foreground="{ThemeResource AppTextPrimaryBrush}" />
+                                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                                    <TextBlock Text="Minimal"
+                                                               FontSize="14"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="{ThemeResource AppTextPrimaryBrush}" />
+                                                    <Border Background="#22FFFFFF"
+                                                            BorderBrush="#30FFFFFF"
+                                                            BorderThickness="1"
+                                                            CornerRadius="8"
+                                                            Padding="7,2"
+                                                            VerticalAlignment="Center">
+                                                        <TextBlock Text="Default"
+                                                                   FontSize="10"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="{ThemeResource AppTextSecondaryBrush}" />
+                                                    </Border>
+                                                </StackPanel>
                                                 <TextBlock Text="A centered floating capsule: time and timeline above streamlined playback controls."
                                                            FontSize="12"
                                                            Foreground="{ThemeResource AppTextSecondaryBrush}"

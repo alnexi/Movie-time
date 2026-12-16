@@ -92,6 +92,8 @@ public partial class App : Application
         services.AddSingleton<IFilePickerService, WinUiFilePickerService>();
         services.AddSingleton<IOnlineStreamingDialogService, WinUiOnlineStreamingDialogService>();
         services.AddSingleton<IVlcPlayerService, VlcPlayerService>();
+        services.AddSingleton<IPlaybackPowerRequest, WindowsPlaybackPowerRequest>();
+        services.AddSingleton<PlaybackPowerManager>();
         services.AddSingleton<MovieTime.Core.Artwork.IImageProcessingService, WicImageProcessingService>();
         services.AddSingleton<MovieTime.Core.Artwork.IVideoFrameExtractor, WindowsVideoFrameExtractor>();
         services.AddSingleton<MovieTime.Core.Artwork.IHoverPreviewService, MovieTime.Core.Artwork.HoverPreviewService>();
@@ -299,6 +301,7 @@ public partial class App : Application
     private async void OnWindowClosed(object sender, WindowEventArgs args)
     {
         _logger.LogInformation("MainWindow closed. Finalizing application shutdown.");
+        Services.GetService<PlaybackPowerManager>()?.Dispose();
 
         try
         {

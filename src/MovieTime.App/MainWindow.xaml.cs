@@ -29,6 +29,7 @@ public sealed partial class MainWindow : Window
 
     private readonly PlaybackWindowRegistry<PlaybackWindow> _playbackWindows = new();
     private readonly System.Collections.Generic.List<System.Threading.Tasks.Task> _playbackWindowCleanupTasks = new();
+    private readonly ExternalPlaybackBookmarkStore _externalBookmarkStore = new();
     private bool _isClosingPlaybackWindows;
     private bool _isWindowActive;
     private PlaybackCursorWindowMessageHook? _cursorMessageHook;
@@ -122,6 +123,9 @@ public sealed partial class MainWindow : Window
         OnlineStreamingViewModel.NavigationRequested += OnNavigationRequested;
         PlayerViewModel.NavigationRequested += OnNavigationRequested;
         PlayerViewModel.FullscreenToggled += OnFullscreenToggled;
+        PlayerViewModel.ExternalPlaybackBookmarkCreated += OnExternalPlaybackBookmarkCreated;
+        PlayerViewModel.ExternalPlaybackFinished += OnExternalPlaybackFinished;
+        _externalBookmarkStore.Changed += UpdateContinueWatchingChip;
 
         SettingsViewModel.PropertyChanged += (s, e) =>
         {
@@ -150,6 +154,10 @@ public sealed partial class MainWindow : Window
             _cursorMessageHook?.Dispose();
             _cursorMessageHook = null;
             App.Logger?.LogInformation("MainWindow.Closed event fired on MainWindow.");
+            PlayerViewModel.ExternalPlaybackBookmarkCreated -= OnExternalPlaybackBookmarkCreated;
+            PlayerViewModel.ExternalPlaybackFinished -= OnExternalPlaybackFinished;
+            _externalBookmarkStore.Changed -= UpdateContinueWatchingChip;
+            _externalBookmarkStore.Clear();
             SettingsViewModel.Dispose();
             OnlineStreamingViewModel.NavigationRequested -= OnNavigationRequested;
             OnlineStreamingViewModel.PlaybackRequested -= OnOnlinePlaybackRequested;
@@ -168,6 +176,7 @@ public sealed partial class MainWindow : Window
 
     private void SyncUpdateBannerContext()
     {
+        UpdateContinueWatchingChip();
         if (UpdateNotificationViewModel == null) return;
         UpdateNotificationViewModel.IsPlayerActive = MainPlayerView.Visibility == Visibility.Visible;
         UpdateNotificationViewModel.IsOnUpdatesTab =
@@ -458,11 +467,16 @@ public sealed partial class MainWindow : Window
         _ = SeriesDetailsViewModel.LoadSeriesAsync(seriesId);
     }
 
-    public void NavigateToPlayer(string filePath, int? movieId = null, int? episodeId = null)
+    public void NavigateToPlayer(string filePath, int? movieId = null, int? episodeId = null, long startPositionMs = 0)
     {
         if (TryRouteToPlaybackWindow(filePath, movieId, episodeId))
         {
             return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(filePath))
+        {
+            _externalBookmarkStore.Remove(filePath, false);
         }
 
         App.Logger?.LogInformation("NavigateToPlayer start: Collapsing views...");
@@ -486,11 +500,11 @@ public sealed partial class MainWindow : Window
         MainPlayerView.EnsureVideoSurfaceAttached();
 
         App.Logger?.LogInformation("NavigateToPlayer: Calling PlayerViewModel.InitializeAsync with episodeId={EpId}...", episodeId);
-        _ = PlayerViewModel.InitializeAsync(filePath, movieId, episodeId);
+        _ = PlayerViewModel.InitializeAsync(filePath, movieId, episodeId, startPositionMs);
         App.Logger?.LogInformation("NavigateToPlayer: Finished dispatching InitializeAsync.");
     }
 
-    public void NavigateToOnlinePlayer(OnlineMediaSource source)
+    public void NavigateToOnlinePlayer(OnlineMediaSource source, long startPositionMs = 0)
     {
         ArgumentNullException.ThrowIfNull(source);
         if (TryRouteToOnlinePlaybackWindow(source))
@@ -498,6 +512,7 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        _externalBookmarkStore.Remove(source.OriginalUri.AbsoluteUri, true);
         ExitPlayerMode();
         DismissHomeMenus();
         MainHomeView.Visibility = Visibility.Collapsed;
@@ -513,7 +528,7 @@ public sealed partial class MainWindow : Window
         SyncUpdateBannerContext();
         MainPlayerView.FocusForPlayback();
         MainPlayerView.EnsureVideoSurfaceAttached();
-        _ = PlayerViewModel.InitializeOnlineAsync(source);
+        _ = PlayerViewModel.InitializeOnlineAsync(source, startPositionMs);
     }
 
     public void NavigateToPlayerWithPlaylist(string filePath, int? movieId, System.Collections.Generic.List<(string FilePath, int? MovieId, string Title)> queue, int startIndex)
@@ -622,7 +637,8 @@ public sealed partial class MainWindow : Window
         int? episodeId,
         System.Collections.Generic.List<(string FilePath, int? MovieId, string Title)>? queue,
         int startIndex,
-        OnlineMediaSource? onlineSource = null)
+        OnlineMediaSource? onlineSource = null,
+        long startPositionMs = 0)
     {
         VlcPlayerService? playerService = null;
         PlayerViewModel? playerViewModel = null;
@@ -634,6 +650,8 @@ public sealed partial class MainWindow : Window
             playerService = ActivatorUtilities.CreateInstance<VlcPlayerService>(services);
             // Secondary windows may override HUD appearance without changing the global preference.
             playerViewModel = ActivatorUtilities.CreateInstance<PlayerViewModel>(services, playerService, true);
+            playerViewModel.ExternalPlaybackBookmarkCreated += OnExternalPlaybackBookmarkCreated;
+            playerViewModel.ExternalPlaybackFinished += OnExternalPlaybackFinished;
             playbackWindow = new PlaybackWindow(filePath, playerViewModel, playerService, OnPlaybackWindowClosed);
 
             if (!_playbackWindows.TryAdd(filePath, playbackWindow))
@@ -649,11 +667,11 @@ public sealed partial class MainWindow : Window
             playbackWindow.Activate();
             if (onlineSource == null)
             {
-                playbackWindow.StartPlayback(filePath, movieId, episodeId, queue, startIndex);
+                playbackWindow.StartPlayback(filePath, movieId, episodeId, queue, startIndex, startPositionMs);
             }
             else
             {
-                playbackWindow.StartOnlinePlayback(onlineSource);
+                playbackWindow.StartOnlinePlayback(onlineSource, startPositionMs);
             }
         }
         catch (Exception ex)
@@ -677,6 +695,8 @@ public sealed partial class MainWindow : Window
 
     private void OnPlaybackWindowClosed(PlaybackWindow playbackWindow)
     {
+        playbackWindow.PlayerViewModel.ExternalPlaybackBookmarkCreated -= OnExternalPlaybackBookmarkCreated;
+        playbackWindow.PlayerViewModel.ExternalPlaybackFinished -= OnExternalPlaybackFinished;
         _playbackWindows.Remove(playbackWindow.FilePath, playbackWindow);
         var cleanupTask = playbackWindow.CleanupTask;
         _playbackWindowCleanupTasks.Add(cleanupTask);
@@ -684,6 +704,7 @@ public sealed partial class MainWindow : Window
         {
             DispatcherQueue.TryEnqueue(() => _playbackWindowCleanupTasks.Remove(cleanupTask));
         }, System.Threading.Tasks.TaskScheduler.Default);
+        DispatcherQueue.TryEnqueue(UpdateContinueWatchingChip);
     }
 
     public async System.Threading.Tasks.Task ClosePlaybackWindowsAsync()
@@ -739,6 +760,105 @@ public sealed partial class MainWindow : Window
             }
 
             MainPlayerView.HandlePlaybackKey(e);
+        }
+    }
+
+    private void OnExternalPlaybackBookmarkCreated(ExternalPlaybackBookmark bookmark)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            _externalBookmarkStore.Offer(bookmark);
+            UpdateContinueWatchingChip();
+        });
+    }
+
+    private void OnExternalPlaybackFinished(string source, bool isOnline)
+    {
+        DispatcherQueue.TryEnqueue(() => _externalBookmarkStore.Remove(source, isOnline));
+    }
+
+    private void UpdateContinueWatchingChip()
+    {
+        if (ContinueWatchingChip == null) return;
+
+        var bookmark = _externalBookmarkStore.Current;
+        bool anyPlayerVisible = MainPlayerView.Visibility == Visibility.Visible || _playbackWindows.Count > 0;
+        if (bookmark == null || anyPlayerVisible)
+        {
+            ContinueWatchingChip.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        if (!bookmark.IsOnline && !System.IO.File.Exists(bookmark.Source))
+        {
+            _externalBookmarkStore.Remove(bookmark.Source, false);
+            return;
+        }
+
+        ContinueWatchingTitleText.Text = bookmark.Title;
+        var position = TimeSpan.FromMilliseconds(bookmark.PositionMs);
+        ContinueWatchingTimeText.Text = bookmark.IsOnline
+            ? $"Resume online · {FormatBookmarkTime(position)}"
+            : $"Resume · {FormatBookmarkTime(position)}";
+        ContinueWatchingChip.Visibility = Visibility.Visible;
+    }
+
+    private static string FormatBookmarkTime(TimeSpan position) =>
+        position.TotalHours >= 1
+            ? $"{(int)position.TotalHours}:{position.Minutes:00}:{position.Seconds:00}"
+            : $"{position.Minutes}:{position.Seconds:00}";
+
+    private void OnContinueWatchingResumeClicked(object sender, RoutedEventArgs e)
+    {
+        var bookmark = _externalBookmarkStore.Current;
+        if (bookmark == null) return;
+
+        _externalBookmarkStore.Remove(bookmark.Source, bookmark.IsOnline);
+
+        if (bookmark.IsOnline)
+        {
+            if (!Uri.TryCreate(bookmark.Source, UriKind.Absolute, out var uri))
+            {
+                return;
+            }
+
+            var mediaService = App.Current.Services.GetService<IOnlineMediaService>();
+            if (mediaService == null) return;
+
+            _ = ResumeOnlineBookmarkAsync(mediaService, uri, bookmark.PositionMs);
+            return;
+        }
+
+        if (!System.IO.File.Exists(bookmark.Source))
+        {
+            App.Logger?.LogInformation("Continue Watching video is no longer available; removing the chip.");
+            UpdateContinueWatchingChip();
+            return;
+        }
+
+        NavigateToPlayer(bookmark.Source, null, null, bookmark.PositionMs);
+    }
+
+    private async System.Threading.Tasks.Task ResumeOnlineBookmarkAsync(IOnlineMediaService mediaService, Uri originalUri, long positionMs)
+    {
+        try
+        {
+            var source = await mediaService.ResolveAsync(originalUri).ConfigureAwait(false);
+            DispatcherQueue.TryEnqueue(() => NavigateToOnlinePlayer(source, positionMs));
+        }
+        catch (Exception ex)
+        {
+            App.Logger?.LogWarning(ex, "The saved online video could not be resolved again; removing the chip.");
+            DispatcherQueue.TryEnqueue(UpdateContinueWatchingChip);
+        }
+    }
+
+    private void OnContinueWatchingDismissClicked(object sender, RoutedEventArgs e)
+    {
+        var bookmark = _externalBookmarkStore.Current;
+        if (bookmark != null)
+        {
+            _externalBookmarkStore.Remove(bookmark.Source, bookmark.IsOnline);
         }
     }
 

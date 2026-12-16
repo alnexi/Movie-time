@@ -24,6 +24,7 @@ public sealed partial class PlaybackWindow : Window
     private PlaybackCursorWindowMessageHook? _cursorMessageHook;
 
     public string FilePath { get; }
+    public PlayerViewModel PlayerViewModel => _playerViewModel;
     public Task CleanupTask => _cleanupTask ?? Task.CompletedTask;
 
     public PlaybackWindow(
@@ -127,11 +128,12 @@ public sealed partial class PlaybackWindow : Window
         int? movieId = null,
         int? episodeId = null,
         System.Collections.Generic.List<(string FilePath, int? MovieId, string Title)>? queue = null,
-        int startIndex = 0)
+        int startIndex = 0,
+        long startPositionMs = 0)
     {
         if (queue == null)
         {
-            _ = _playerViewModel.InitializeAsync(filePath, movieId, episodeId);
+            _ = _playerViewModel.InitializeAsync(filePath, movieId, episodeId, startPositionMs);
         }
         else
         {
@@ -139,11 +141,11 @@ public sealed partial class PlaybackWindow : Window
         }
     }
 
-    public void StartOnlinePlayback(OnlineMediaSource source)
+    public void StartOnlinePlayback(OnlineMediaSource source, long startPositionMs = 0)
     {
         ArgumentNullException.ThrowIfNull(source);
         Title = string.IsNullOrWhiteSpace(source.Title) ? source.OriginalUri.Host : source.Title;
-        _ = _playerViewModel.InitializeOnlineAsync(source);
+        _ = _playerViewModel.InitializeOnlineAsync(source, startPositionMs);
     }
 
     public Task CloseAndWaitAsync()

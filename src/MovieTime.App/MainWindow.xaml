@@ -54,5 +54,58 @@
         <!-- 10. Non-Intrusive Liquid Glass Update Notification Banner (hidden during playback & Updates tab) -->
         <controls:UpdateNotificationBanner x:Name="MainUpdateNotificationBanner"
                                            ViewModel="{x:Bind UpdateNotificationViewModel, Mode=OneWay}" />
+
+        <!-- 11. Small Continue Watching chip for videos outside the registered library -->
+        <Border x:Name="ContinueWatchingChip"
+                Visibility="Collapsed"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Bottom"
+                Margin="0,0,28,24"
+                Padding="12,8"
+                CornerRadius="16"
+                Background="{ThemeResource AppCardBackgroundBrush}"
+                BorderBrush="{ThemeResource AppBorderBrush}"
+                BorderThickness="1">
+            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                <FontIcon Glyph="&#xE768;" FontSize="12"
+                          Foreground="{ThemeResource AppTextPrimaryBrush}" />
+                <StackPanel VerticalAlignment="Center" Spacing="1">
+                    <TextBlock Text="Continue Watching"
+                               FontSize="10"
+                               Foreground="{ThemeResource AppTextSecondaryBrush}" />
+                    <TextBlock x:Name="ContinueWatchingTitleText"
+                               FontSize="13"
+                               FontWeight="SemiBold"
+                               Foreground="{ThemeResource AppTextPrimaryBrush}"
+                               MaxWidth="260"
+                               TextTrimming="CharacterEllipsis" />
+                    <TextBlock x:Name="ContinueWatchingTimeText"
+                               FontSize="11"
+                               Foreground="{ThemeResource AppTextSecondaryBrush}" />
+                </StackPanel>
+                <Button x:Name="ContinueWatchingResumeButton"
+                        Content="Resume"
+                        Click="OnContinueWatchingResumeClicked"
+                        FontSize="12"
+                        Padding="12,6"
+                        CornerRadius="10"
+                        Background="{ThemeResource AppSurfaceElevatedBrush}"
+                        Foreground="{ThemeResource AppTextPrimaryBrush}"
+                        BorderBrush="{ThemeResource AppBorderBrush}"
+                        BorderThickness="1" />
+                <Button x:Name="ContinueWatchingDismissButton"
+                        Content="&#xE711;"
+                        FontFamily="Segoe MDL2 Assets"
+                        FontSize="10"
+                        Padding="8,6"
+                        CornerRadius="10"
+                        Background="Transparent"
+                        Foreground="{ThemeResource AppTextSecondaryBrush}"
+                        BorderBrush="Transparent"
+                        BorderThickness="1"
+                        AutomationProperties.Name="Dismiss Continue Watching"
+                        Click="OnContinueWatchingDismissClicked" />
+            </StackPanel>
+        </Border>
     </Grid>
 </Window>
