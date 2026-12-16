@@ -47,10 +47,10 @@ public sealed class ThemeSettings
 
     /// <summary>
     /// Layout style for the video player HUD (Classic or Minimal). Independent from <see cref="PlayerHudAppearance"/>.
-    /// Settings files written before this property existed load as Classic.
+    /// New installations and settings that never recorded an explicit choice use Minimal.
     /// </summary>
     [JsonConverter(typeof(ResilientPlayerHudStyleConverter))]
-    public PlayerHudStyle PlayerHudStyle { get; set; } = PlayerHudStyle.Classic;
+    public PlayerHudStyle PlayerHudStyle { get; set; } = PlayerHudStyleHelper.Default;
 
     /// <summary>
     /// Size percentage for the player HUD (Classic and Minimal), from 50% through 150% in 5% increments.

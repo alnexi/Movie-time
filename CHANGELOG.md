@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.1.1] - 2026-12-16 (River — Stable Bug Fix Release)
+
+Focused bug-fix release. Local library registration, SQLite data, playback controls, audio/subtitle selection, keyboard shortcuts, online streaming, explicit downloads, update channels and installer identity, paths and in-place upgrade behaviour are preserved.
+
+### Fixed
+- **Windows Sleep During Playback**: While at least one River player is playing, Windows is held awake with a system and display power request. The request is released when every player has paused, stopped, ended, closed or the application exits. Multiple playback windows are counted independently, so closing one keeps the request while another still plays. It is never held while River is idle.
+- **Continue Watching for Non-Library Videos**: Closing a local or online video outside the registered library offers a small session-only Continue Watching chip in a corner of River. Resuming reopens the original source at the position where playback stopped; unavailable files and expired online links are removed gracefully. The registered library Continue Watching row is unchanged and external videos are never added to the library or saved as files. The bookmark lasts only for the current session and keeps the most recent external video.
+- **Next Episode Threshold**: The Next Episode button now appears during the final **three minutes** (180 seconds) of an episode, previously 1.5 minutes. It still requires a valid next episode and hides when the episode changes, playback stops, or the episode ends.
+- **Minimal HUD Default**: Fresh installations and settings that have never saved a HUD style now default to **Minimal** (previously Classic). Settings marks Minimal as the default. Previously saved Classic preferences are preserved unchanged rather than migrated, because settings files written by earlier versions cannot distinguish an explicit Classic choice from the old default. Both Classic and Minimal remain available, and the appearance and size preferences are unchanged.
+
+### Verification
+- Added regression coverage for power-request lifecycle across multiple players, external Continue Watching bookmark rules, the 180-second Next Episode window and the Minimal default preferences.
+
+---
+
 ## [2.1.0] - 2026-12-14 (River — Playback HUD & Controls Modernization, Stable)
 
 Official Stable release of River. It follows `2.0.1` on the Stable channel and includes the performance

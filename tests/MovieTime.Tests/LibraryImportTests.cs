@@ -581,7 +581,9 @@ public sealed class LibraryImportTests : IDisposable
     public async Task ImportAsync_RestoredMissingFile_CountsAsLibraryChange()
     {
         var moviesDir = Path.Combine(_tempDir, "Movies");
+        var moviePath = Path.Combine(_tempDir, "Movies", "Restore.Me.2020.1080p.mkv");
         CreateDummyVideoFile(Path.Combine("Movies", "Restore.Me.2020.1080p.mkv"));
+        var originalWriteUtc = File.GetLastWriteTimeUtc(moviePath);
         await _scanRootService.AddRootAsync(moviesDir);
 
         var initial = await _importService.ImportAsync();
@@ -589,13 +591,14 @@ public sealed class LibraryImportTests : IDisposable
         Assert.True(initial.HasLibraryChanges);
 
         // Remove the file so the next completed scan marks it missing
-        File.Delete(Path.Combine(_tempDir, "Movies", "Restore.Me.2020.1080p.mkv"));
+        File.Delete(moviePath);
         var missing = await _importService.ImportAsync();
         Assert.Equal(1, missing.FilesMissing);
         Assert.True(missing.HasLibraryChanges);
 
-        // Restore the file: the reconciliation must report the restore so the library views reload
+        // Restore the same file content: the reconciliation must report the restore so the library views reload
         CreateDummyVideoFile(Path.Combine("Movies", "Restore.Me.2020.1080p.mkv"));
+        File.SetLastWriteTimeUtc(moviePath, originalWriteUtc);
         var restored = await _importService.ImportAsync();
         Assert.Equal(1, restored.FilesRestored);
         Assert.Equal(0, restored.FilesMissing);

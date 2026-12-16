@@ -32,7 +32,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
 
     private int _selectedTabIndex = 0; // 0 = General / Storage, 1 = Theme Experience, 2 = Software Updates, 3 = Player
     private PlayerHudAppearance _playerHudAppearance = PlayerHudAppearance.Tinted;
-    private PlayerHudStyle _playerHudStyle = PlayerHudStyle.Classic;
+    private PlayerHudStyle _playerHudStyle = PlayerHudStyleHelper.Default;
     private int _playerHudSizePercent = PlayerHudSizeHelper.Default;
     private bool _isLoading;
     private bool _isScanning;

@@ -106,26 +106,26 @@ public sealed class PlayerHudStyleTests : IDisposable
     private string SettingsFile => Path.Combine(_storagePathService.ConfigDirectory, "theme_settings.json");
 
     [Fact]
-    public async Task DefaultHudStyle_IsClassicForExistingAndNewUsers()
+    public async Task DefaultHudStyle_IsMinimalForNewUsers()
     {
-        // A settings object created before the feature existed, and a brand-new one, are both Classic.
-        Assert.Equal(PlayerHudStyle.Classic, new ThemeSettings().PlayerHudStyle);
+        // A brand-new settings object, and a new installation with no file, both default to Minimal.
+        Assert.Equal(PlayerHudStyle.Minimal, new ThemeSettings().PlayerHudStyle);
 
         var service = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
         var loaded = await service.LoadSettingsAsync();
-        Assert.Equal(PlayerHudStyle.Classic, loaded.PlayerHudStyle);
+        Assert.Equal(PlayerHudStyle.Minimal, loaded.PlayerHudStyle);
 
         using var settingsVm = CreateSettingsViewModel(service);
-        Assert.Equal(PlayerHudStyle.Classic, settingsVm.PlayerHudStyle);
-        Assert.True(settingsVm.IsClassicHudStyleSelected);
-        Assert.False(settingsVm.IsMinimalHudStyleSelected);
-        Assert.Equal("Classic", settingsVm.ActiveHudStyleDisplayName);
+        Assert.Equal(PlayerHudStyle.Minimal, settingsVm.PlayerHudStyle);
+        Assert.True(settingsVm.IsMinimalHudStyleSelected);
+        Assert.False(settingsVm.IsClassicHudStyleSelected);
+        Assert.Equal("Minimal", settingsVm.ActiveHudStyleDisplayName);
 
         var fakePlayer = new FakeVlcPlayerService();
         using var playerVm = CreatePlayerViewModel(fakePlayer, service);
-        Assert.Equal(PlayerHudStyle.Classic, playerVm.HudStyle);
-        Assert.True(playerVm.IsClassicHudStyle);
-        Assert.False(playerVm.IsMinimalHudStyle);
+        Assert.Equal(PlayerHudStyle.Minimal, playerVm.HudStyle);
+        Assert.True(playerVm.IsMinimalHudStyle);
+        Assert.False(playerVm.IsClassicHudStyle);
 
         // HUD style reuses the existing theme settings file rather than adding another one.
         var configFiles = Directory.GetFiles(_storagePathService.ConfigDirectory, "*.json");
@@ -168,7 +168,7 @@ public sealed class PlayerHudStyleTests : IDisposable
     }
 
     [Fact]
-    public async Task LegacySettingsFileWithoutHudStyle_LoadsAsClassicWithoutLosingValues()
+    public async Task LegacySettingsFileWithoutHudStyle_LoadsAsMinimalWithoutLosingValues()
     {
         _storagePathService.EnsureDirectoriesCreated();
         await File.WriteAllTextAsync(
@@ -178,12 +178,60 @@ public sealed class PlayerHudStyleTests : IDisposable
         var service = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
         var loaded = await service.LoadSettingsAsync();
 
-        Assert.Equal(PlayerHudStyle.Classic, loaded.PlayerHudStyle);
+        Assert.Equal(PlayerHudStyle.Minimal, loaded.PlayerHudStyle);
         Assert.Equal(PlayerHudAppearance.Transparent, loaded.PlayerHudAppearance);
         Assert.Equal(0.35, loaded.ThemeValue, precision: 2);
         Assert.True(loaded.ReducedMotion);
         Assert.False(loaded.AmbientAnimationEnabled);
         Assert.Equal(75, loaded.PlayerHudSizePercent);
+    }
+
+    [Fact]
+    public async Task SavedClassicHudStyle_IsPreservedAcrossUpgrade()
+    {
+        _storagePathService.EnsureDirectoriesCreated();
+        await File.WriteAllTextAsync(
+            SettingsFile,
+            "{\"PlayerHudStyle\":\"Classic\",\"PlayerHudAppearance\":\"Transparent\",\"PlayerHudSizePercent\":90}");
+
+        var service = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
+        var loaded = await service.LoadSettingsAsync();
+
+        Assert.Equal(PlayerHudStyle.Classic, loaded.PlayerHudStyle);
+        // Appearance and size are not touched by the style default.
+        Assert.Equal(PlayerHudAppearance.Transparent, loaded.PlayerHudAppearance);
+        Assert.Equal(90, loaded.PlayerHudSizePercent);
+    }
+
+    [Fact]
+    public async Task SavedMinimalHudStyle_IsPreservedAcrossUpgrade()
+    {
+        _storagePathService.EnsureDirectoriesCreated();
+        await File.WriteAllTextAsync(
+            SettingsFile,
+            "{\"PlayerHudStyle\":\"Minimal\"}");
+
+        var service = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
+        var loaded = await service.LoadSettingsAsync();
+
+        Assert.Equal(PlayerHudStyle.Minimal, loaded.PlayerHudStyle);
+    }
+
+    [Fact]
+    public async Task SelectingClassicInSettings_SurvivesRestart()
+    {
+        var service = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
+        await service.LoadSettingsAsync();
+        Assert.Equal(PlayerHudStyle.Minimal, service.CurrentSettings.PlayerHudStyle);
+
+        using (var settingsVm = CreateSettingsViewModel(service))
+        {
+            await settingsVm.SetPlayerHudStyleAsync(PlayerHudStyle.Classic);
+        }
+
+        var restarted = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
+        var reloaded = await restarted.LoadSettingsAsync();
+        Assert.Equal(PlayerHudStyle.Classic, reloaded.PlayerHudStyle);
     }
 
     [Theory]
@@ -193,7 +241,7 @@ public sealed class PlayerHudStyleTests : IDisposable
     [InlineData("{\"PlayerHudStyle\":null,\"PlayerHudAppearance\":\"Transparent\"}")]
     [InlineData("{\"PlayerHudStyle\":{},\"PlayerHudAppearance\":\"Transparent\"}")]
     [InlineData("{\"PlayerHudStyle\":[],\"PlayerHudAppearance\":\"Transparent\"}")]
-    public async Task InvalidOrMissingHudStyle_FallsBackToClassicWithoutLosingAppearance(string jsonPayload)
+    public async Task InvalidOrMissingHudStyle_FallsBackToMinimalWithoutLosingAppearance(string jsonPayload)
     {
         _storagePathService.EnsureDirectoriesCreated();
         await File.WriteAllTextAsync(SettingsFile, jsonPayload);
@@ -201,22 +249,22 @@ public sealed class PlayerHudStyleTests : IDisposable
         var service = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
         var loaded = await service.LoadSettingsAsync();
 
-        Assert.Equal(PlayerHudStyle.Classic, loaded.PlayerHudStyle);
+        Assert.Equal(PlayerHudStyle.Minimal, loaded.PlayerHudStyle);
         Assert.Equal(PlayerHudAppearance.Transparent, loaded.PlayerHudAppearance);
     }
 
     [Fact]
-    public async Task CorruptedJsonAndInvalidStyleCast_FallBackSafelyToClassic()
+    public async Task CorruptedJsonAndInvalidStyleCast_FallBackSafelyToMinimal()
     {
         _storagePathService.EnsureDirectoriesCreated();
         await File.WriteAllTextAsync(SettingsFile, "{ not valid json !!");
 
         var service = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
         var loaded = await service.LoadSettingsAsync();
-        Assert.Equal(PlayerHudStyle.Classic, loaded.PlayerHudStyle);
+        Assert.Equal(PlayerHudStyle.Minimal, loaded.PlayerHudStyle);
 
         await service.UpdatePlayerHudStyleAsync((PlayerHudStyle)42);
-        Assert.Equal(PlayerHudStyle.Classic, service.CurrentSettings.PlayerHudStyle);
+        Assert.Equal(PlayerHudStyle.Minimal, service.CurrentSettings.PlayerHudStyle);
     }
 
     [Theory]
@@ -290,9 +338,19 @@ public sealed class PlayerHudStyleTests : IDisposable
         dispatcher.Flush();
 
         Assert.True(fakePlayer.IsPlaying);
+        Assert.Equal(PlayerHudStyle.Minimal, playerVm.HudStyle);
+        Assert.True(playerVm.IsMinimalHudVisible);
+        Assert.False(playerVm.IsClassicHudVisible);
+
+        await settingsVm.SetPlayerHudStyleAsync(PlayerHudStyle.Classic);
+        dispatcher.Flush();
+
         Assert.Equal(PlayerHudStyle.Classic, playerVm.HudStyle);
         Assert.True(playerVm.IsClassicHudVisible);
         Assert.False(playerVm.IsMinimalHudVisible);
+
+        // Appearance stays as it was when only the style changed.
+        Assert.Equal(PlayerHudAppearance.Tinted, playerVm.HudAppearance);
 
         await settingsVm.SetPlayerHudStyleAsync(PlayerHudStyle.Minimal);
         dispatcher.Flush();
@@ -300,15 +358,6 @@ public sealed class PlayerHudStyleTests : IDisposable
         Assert.Equal(PlayerHudStyle.Minimal, playerVm.HudStyle);
         Assert.True(playerVm.IsMinimalHudVisible);
         Assert.False(playerVm.IsClassicHudVisible);
-
-        // Appearance stays as it was when only the style changed.
-        Assert.Equal(PlayerHudAppearance.Tinted, playerVm.HudAppearance);
-
-        await settingsVm.SetPlayerHudStyleAsync(PlayerHudStyle.Classic);
-        dispatcher.Flush();
-
-        Assert.Equal(PlayerHudStyle.Classic, playerVm.HudStyle);
-        Assert.True(playerVm.IsClassicHudVisible);
     }
 
     [Fact]
@@ -356,8 +405,8 @@ public sealed class PlayerHudStyleTests : IDisposable
         await vm.InitializeAsync(CreateDummyVideoFile("hud_visibility.mkv"));
 
         Assert.True(vm.IsControlsVisible);
-        Assert.True(vm.IsClassicHudVisible);
-        Assert.False(vm.IsMinimalHudVisible);
+        Assert.True(vm.IsMinimalHudVisible);
+        Assert.False(vm.IsClassicHudVisible);
 
         // Auto-hide removes the HUD entirely, whichever style is selected.
         fakeTimer.SimulateElapsed();
@@ -365,17 +414,17 @@ public sealed class PlayerHudStyleTests : IDisposable
         Assert.False(vm.IsMinimalHudVisible);
 
         vm.TriggerInteraction();
-        Assert.True(vm.IsClassicHudVisible);
+        Assert.True(vm.IsMinimalHudVisible);
 
-        await settingsService.UpdatePlayerHudStyleAsync(PlayerHudStyle.Minimal);
+        await settingsService.UpdatePlayerHudStyleAsync(PlayerHudStyle.Classic);
         fakeTimer.SimulateElapsed();
 
         Assert.False(vm.IsControlsVisible);
-        Assert.False(vm.IsMinimalHudVisible);
+        Assert.False(vm.IsClassicHudVisible);
 
         vm.TriggerInteraction();
-        Assert.True(vm.IsMinimalHudVisible);
-        Assert.False(vm.IsClassicHudVisible);
+        Assert.True(vm.IsClassicHudVisible);
+        Assert.False(vm.IsMinimalHudVisible);
     }
 
     [Fact]
@@ -887,7 +936,7 @@ public sealed class PlayerHudStyleTests : IDisposable
         Assert.Equal(135, secondaryPlayerVm.HudSizePercent);
         Assert.Equal(1.35, secondaryPlayerVm.HudScale, precision: 2);
         Assert.Equal(PlayerHudAppearance.Tinted, mainPlayerVm.HudAppearance);
-        Assert.Equal(PlayerHudStyle.Classic, mainPlayerVm.HudStyle);
+        Assert.Equal(PlayerHudStyle.Minimal, mainPlayerVm.HudStyle);
         Assert.Equal(wasPlaying, mainPlayerVm.IsPlaying);
         Assert.Equal(positionBefore, mainPlayerVm.PositionMs);
         Assert.Equal(volumeBefore, mainPlayerVm.Volume);

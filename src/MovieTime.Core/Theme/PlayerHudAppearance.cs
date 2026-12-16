@@ -41,7 +41,10 @@ public enum PlayerHudStyle
 /// </summary>
 public static class PlayerHudStyleHelper
 {
-    public const PlayerHudStyle Default = PlayerHudStyle.Classic;
+    /// <summary>
+    /// Default HUD style for new installations and for settings that never recorded an explicit choice.
+    /// </summary>
+    public const PlayerHudStyle Default = PlayerHudStyle.Minimal;
 
     public static PlayerHudStyle Sanitize(PlayerHudStyle value)
     {
@@ -66,8 +69,7 @@ public static class PlayerHudStyleHelper
 }
 
 /// <summary>
-/// Resilient JSON converter for <see cref="PlayerHudStyle"/>. Missing or unknown values fall back to Classic,
-/// so settings files written before this setting existed keep the current HUD.
+/// Resilient JSON converter for <see cref="PlayerHudStyle"/>. Missing or unknown values fall back to the default style.
 /// </summary>
 public sealed class ResilientPlayerHudStyleConverter : JsonConverter<PlayerHudStyle>
 {

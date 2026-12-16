@@ -122,6 +122,7 @@ public sealed class VlcPlayerService : IVlcPlayerService
     }
 
     public bool IsPlaying => State == PlayerState.Playing;
+    public bool IsSeekable => ActiveMediaPlayer?.IsSeekable == true;
 
     public long PositionMs
     {
@@ -597,14 +598,14 @@ public sealed class VlcPlayerService : IVlcPlayerService
     public Task<bool> OpenOnlineMediaAsync(Uri playbackUri, IReadOnlyDictionary<string, string> httpHeaders) =>
         OpenOnlineCoreAsync(playbackUri, httpHeaders, OnlineMediaKind.Progressive);
 
-    public Task<bool> OpenOnlineMediaAsync(OnlineMediaSource source) =>
+    public Task<bool> OpenOnlineMediaAsync(OnlineMediaSource source, long startPositionMs = 0) =>
         OnlineAddressPolicy.TryParse(source.PlaybackUrl, out var uri)
-            ? OpenOnlineCoreAsync(uri, source.HttpHeaders, source.Kind)
+            ? OpenOnlineCoreAsync(uri, source.HttpHeaders, source.Kind, source.IsLive == true ? 0 : startPositionMs)
             : Task.FromResult(false);
 
-    private Task<bool> OpenOnlineCoreAsync(Uri playbackUri, IReadOnlyDictionary<string, string> httpHeaders, OnlineMediaKind kind) =>
+    private Task<bool> OpenOnlineCoreAsync(Uri playbackUri, IReadOnlyDictionary<string, string> httpHeaders, OnlineMediaKind kind, long startPositionMs = 0) =>
         OnlineAddressPolicy.IsWebAddress(playbackUri)
-            ? OpenMediaCoreAsync(playbackUri.AbsoluteUri, 0, httpHeaders, isOnline: true, networkCache: OnlinePlaybackPolicy.NetworkCacheMilliseconds(kind))
+            ? OpenMediaCoreAsync(playbackUri.AbsoluteUri, startPositionMs, httpHeaders, isOnline: true, networkCache: OnlinePlaybackPolicy.NetworkCacheMilliseconds(kind))
             : Task.FromResult(false);
 
     private async Task<bool> OpenMediaCoreAsync(
@@ -753,7 +754,7 @@ public sealed class VlcPlayerService : IVlcPlayerService
         if (startPositionMs > 1000)
         {
             var startSec = startPositionMs / 1000.0;
-            media.AddOption($":start-time={startSec:F1}");
+            media.AddOption(FormattableString.Invariant($":start-time={startSec:F3}"));
             _logger.LogInformation("[Playback] Configured start-time offset: {Seconds}s for {File}", startSec,
                 isOnline ? "online stream" : Path.GetFileName(filePath));
         }
