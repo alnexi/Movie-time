@@ -7,7 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [Unreleased]
+## [2.2.0-beta.1] - Unreleased (River — Floating Mini Player, Developer Beta)
+
+Opt-in **Developer Beta**, published as tag `v2.2.0-beta.1` and classified as Developer Beta by the updater,
+so only the Developer Beta channel offers it. Stable remains `2.1.1` and marked as the Latest release, and
+earlier releases are unchanged.
 
 Floating Mini Player. Local playback, online streaming, library data, update channels, release
 metadata and installer identity, paths and upgrade behaviour are unchanged.
