@@ -156,13 +156,13 @@ public sealed class MiniPlayerTests : IDisposable
         Assert.Equal(MiniPlayerLayout.MaximumHeight, bounds.Height);
         Assert.Equal(MiniPlayerLayout.MaximumHeight, bounds.Width);
         Assert.True(bounds.Width <= MiniPlayerLayout.MaximumWidth);
-        Assert.Equal(bounds.Width / (double)bounds.Height, 1.0, precision: 2);
+        Assert.Equal(1.0, bounds.Width / (double)bounds.Height, precision: 2);
 
         // An ultra-wide video never reaches the maximum height, so it is capped by width alone.
         var wide = MiniPlayerLayout.FitToAspect(2000, 0, 21.0 / 9.0);
         Assert.Equal(MiniPlayerLayout.MaximumWidth, wide.Width);
         Assert.True(wide.Height <= MiniPlayerLayout.MaximumHeight);
-        Assert.Equal(wide.Width / (double)wide.Height, 21.0 / 9.0, precision: 1);
+        Assert.Equal(21.0 / 9.0, wide.Width / (double)wide.Height, precision: 1);
     }
 
     [Fact]
@@ -200,7 +200,7 @@ public sealed class MiniPlayerTests : IDisposable
 
         Assert.Equal(expectedWidth, resized.Width);
         Assert.Equal(expectedHeight, resized.Height);
-        Assert.Equal(resized.Width / (double)resized.Height, Wide, precision: 1);
+        Assert.Equal(Wide, resized.Width / (double)resized.Height, precision: 1);
     }
 
     [Fact]
@@ -251,8 +251,13 @@ public sealed class MiniPlayerTests : IDisposable
     {
         var start = new MiniPlayerBounds(400, 300, 480, 270);
 
+        // A resize with no edge is not a resize, so nothing changes.
         Assert.Equal(start, MiniPlayerLayout.ApplyResize(start, MiniPlayerResizeEdge.None, 100, 100, Wide));
-        Assert.Equal(start, MiniPlayerLayout.ApplyResize(new MiniPlayerBounds(0, 0, 0, 0), MiniPlayerResizeEdge.Right, 100, 0, Wide));
+
+        // An empty starting window has nothing to resize from, so it stays empty rather than being invented.
+        Assert.Equal(
+            MiniPlayerBounds.Empty,
+            MiniPlayerLayout.ApplyResize(MiniPlayerBounds.Empty, MiniPlayerResizeEdge.Right, 100, 0, Wide));
     }
 
     [Fact]
@@ -266,7 +271,7 @@ public sealed class MiniPlayerTests : IDisposable
         Assert.True(bounds.Bottom <= WorkArea.Bottom);
         Assert.True(bounds.Right > WorkArea.X + (WorkArea.Width / 2), "The default position is on the right half of the screen.");
         Assert.True(bounds.Bottom > WorkArea.Y + (WorkArea.Height / 2), "The default position is on the lower half of the screen.");
-        Assert.Equal(bounds.Width / (double)bounds.Height, Wide, precision: 1);
+        Assert.Equal(Wide, bounds.Width / (double)bounds.Height, precision: 1);
     }
 
     [Fact]
@@ -439,7 +444,10 @@ public sealed class MiniPlayerTests : IDisposable
 
         bool entered = vm.EnterMiniPlayer();
 
+        // The window reports back once it has actually floated; the request alone does not claim it.
         Assert.True(entered);
+        Assert.False(vm.IsMiniPlayerActive);
+        vm.ApplyMiniPlayerState(true);
         Assert.True(vm.IsMiniPlayerActive);
 
         // Nothing about the session changed: same media, no reopen, no stop.
@@ -465,13 +473,18 @@ public sealed class MiniPlayerTests : IDisposable
         vm.SetVolume(120);
         vm.SetPlaybackRate(0.8f);
         vm.EnterMiniPlayer();
+        vm.ApplyMiniPlayerState(true);
+        Assert.True(vm.IsMiniPlayerActive);
 
         int openCountBefore = _fakePlayer.OpenMediaCallCount;
         bool wasPlaying = vm.IsPlaying;
 
         bool exited = vm.ExitMiniPlayer();
 
+        // The request is raised, and the state only clears once the window confirms it restored.
         Assert.True(exited);
+        Assert.True(vm.IsMiniPlayerActive);
+        vm.ApplyMiniPlayerState(false);
         Assert.False(vm.IsMiniPlayerActive);
         Assert.Equal(openCountBefore, _fakePlayer.OpenMediaCallCount);
         Assert.Equal(wasPlaying, vm.IsPlaying);

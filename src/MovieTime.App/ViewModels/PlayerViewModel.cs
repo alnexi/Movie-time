@@ -443,7 +443,6 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
             {
                 OnPropertyChanged(nameof(IsMiniPlayerAvailable));
                 OnPropertyChanged(nameof(MiniPlayerActionGlyph));
-                OnPropertyChanged(nameof(MiniPlayerActionTooltip));
             }
         }
     }
@@ -455,10 +454,6 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
 
     /// <summary>The transport-bar icon for the mini player action: shrink, or restore when already floating.</summary>
     public string MiniPlayerActionGlyph => IsMiniPlayerActive ? "\uE740" : "\uE93C";
-
-    public string MiniPlayerActionTooltip => IsMiniPlayerActive
-        ? "Restore Normal Player (Shift+M)"
-        : "Mini Player (Shift+M)";
 
     /// <summary>
     /// The playing video's aspect ratio, used to size and resize the mini player so the picture is never
