@@ -1234,6 +1234,52 @@
                         </StackPanel>
                     </Border>
 
+                    <!-- Mini Player Card -->
+                    <Border Background="{ThemeResource AppCardBackgroundBrush}"
+                            BorderBrush="{ThemeResource AppBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="20"
+                            Padding="24">
+                        <StackPanel Spacing="14">
+                            <TextBlock Text="Mini Player"
+                                       FontSize="16"
+                                       FontWeight="SemiBold"
+                                       Foreground="{ThemeResource AppTextPrimaryBrush}" />
+
+                            <TextBlock Text="The Mini Player shrinks the playing window into a compact floating window with the same video, audio and controls. Playback never restarts when you enter or leave it."
+                                       FontSize="12.5"
+                                       Foreground="{ThemeResource AppTextSecondaryBrush}"
+                                       TextWrapping="Wrap"
+                                       LineHeight="18" />
+
+                            <Grid ColumnDefinitions="*,Auto">
+                                <StackPanel Grid.Column="0" Spacing="4" VerticalAlignment="Center" Margin="0,0,20,0">
+                                    <TextBlock Text="Keep Mini Player above other windows"
+                                               FontSize="14"
+                                               FontWeight="SemiBold"
+                                               Foreground="{ThemeResource AppTextPrimaryBrush}" />
+                                    <TextBlock Text="Turn this off to let other applications cover the Mini Player while it keeps playing."
+                                               FontSize="12"
+                                               Foreground="{ThemeResource AppTextSecondaryBrush}"
+                                               TextWrapping="Wrap"
+                                               LineHeight="17" />
+                                </StackPanel>
+
+                                <ToggleSwitch Grid.Column="1"
+                                              x:Name="MiniPlayerAlwaysOnTopSwitch"
+                                              OnContent="On"
+                                              OffContent="Off"
+                                              IsOn="{x:Bind ViewModel.MiniPlayerAlwaysOnTop, Mode=TwoWay}"
+                                              VerticalAlignment="Center"
+                                              AutomationProperties.Name="Keep Mini Player above other windows" />
+                            </Grid>
+
+                            <TextBlock Text="Press Shift+M in any player to enter or leave the Mini Player. Each playback window has its own."
+                                       FontSize="11.5"
+                                       Foreground="{ThemeResource AppTextSecondaryBrush}"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
 
                 <!-- ============================================================== -->

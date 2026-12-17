@@ -504,8 +504,7 @@ public sealed partial class MiniPlayerView : UserControl
         }
 
         ControlsLayer.IsHitTestVisible = true;
-        TitleBar.IsHitTestVisible = true;
-        TopScrim.Opacity = 1;
+        MiniTitleBar.IsHitTestVisible = true;
         _areControlsVisible = true;
         SynchronizeMouseCursor();
 
@@ -520,8 +519,7 @@ public sealed partial class MiniPlayerView : UserControl
     private void HideControls(bool immediate)
     {
         ControlsLayer.IsHitTestVisible = false;
-        TitleBar.IsHitTestVisible = false;
-        TopScrim.Opacity = 0;
+        MiniTitleBar.IsHitTestVisible = false;
         _areControlsVisible = false;
         SynchronizeMouseCursor();
 
@@ -531,7 +529,7 @@ public sealed partial class MiniPlayerView : UserControl
             _controlsStoryboard = null;
             ControlsLayer.Opacity = 0;
             ControlsTransform.TranslateY = 6;
-            TitleBar.Opacity = 0;
+            MiniTitleBar.Opacity = 0;
             return;
         }
 
@@ -551,7 +549,7 @@ public sealed partial class MiniPlayerView : UserControl
         {
             ControlsLayer.Opacity = opacity;
             ControlsTransform.TranslateY = translateY;
-            TitleBar.Opacity = opacity;
+            MiniTitleBar.Opacity = opacity;
             return;
         }
 
@@ -572,12 +570,12 @@ public sealed partial class MiniPlayerView : UserControl
 
         var titleAnimation = new DoubleAnimation
         {
-            From = TitleBar.Opacity,
+            From = MiniTitleBar.Opacity,
             To = opacity,
             Duration = duration,
             EasingFunction = easing
         };
-        Storyboard.SetTarget(titleAnimation, TitleBar);
+        Storyboard.SetTarget(titleAnimation, MiniTitleBar);
         Storyboard.SetTargetProperty(titleAnimation, "Opacity");
         storyboard.Children.Add(titleAnimation);
 
@@ -603,7 +601,7 @@ public sealed partial class MiniPlayerView : UserControl
             _controlsStoryboard = null;
             ControlsLayer.Opacity = opacity;
             ControlsTransform.TranslateY = translateY;
-            TitleBar.Opacity = opacity;
+            MiniTitleBar.Opacity = opacity;
         };
         storyboard.Begin();
     }
@@ -708,15 +706,15 @@ public sealed partial class MiniPlayerView : UserControl
 
     private void OnRootPointerReleased(object sender, PointerRoutedEventArgs e)
     {
-        EndResizePointerInteraction(e.Pointer);
+        EndResizePointerInteraction(e);
     }
 
     private void OnRootPointerCaptureLost(object sender, PointerRoutedEventArgs e)
     {
-        EndResizePointerInteraction(e.Pointer);
+        EndResizePointerInteraction(e);
     }
 
-    private void EndResizePointerInteraction(Microsoft.UI.Input.Pointer pointer)
+    private void EndResizePointerInteraction(PointerRoutedEventArgs e)
     {
         if (_resizeInteractor is not { IsResizing: true })
         {
@@ -727,7 +725,7 @@ public sealed partial class MiniPlayerView : UserControl
 
         try
         {
-            MiniPlayerRoot.ReleasePointerCapture(pointer);
+            MiniPlayerRoot.ReleasePointerCapture(e.Pointer);
         }
         catch
         {
