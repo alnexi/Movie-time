@@ -34,6 +34,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
     private PlayerHudAppearance _playerHudAppearance = PlayerHudAppearance.Tinted;
     private PlayerHudStyle _playerHudStyle = PlayerHudStyleHelper.Default;
     private int _playerHudSizePercent = PlayerHudSizeHelper.Default;
+    private bool _miniPlayerAlwaysOnTop = true;
     private bool _isLoading;
     private bool _isScanning;
     private bool _isAddDialogOpen;
@@ -281,6 +282,50 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         {
             if (_disposed) return;
             PlayerHudSizePercent = sizePercent;
+        }
+
+        if (_dispatcher != null)
+        {
+            _dispatcher.RunOnUi(Apply);
+        }
+        else
+        {
+            Apply();
+        }
+    }
+
+    /// <summary>
+    /// Whether the Floating Mini Player stays above other application windows. Persisted with the rest of the
+    /// player preferences and applied live to every open playback window.
+    /// </summary>
+    public bool MiniPlayerAlwaysOnTop
+    {
+        get => _miniPlayerAlwaysOnTop;
+        set
+        {
+            if (SetProperty(ref _miniPlayerAlwaysOnTop, value))
+            {
+                _ = SetMiniPlayerAlwaysOnTopAsync(value);
+            }
+        }
+    }
+
+    public async Task SetMiniPlayerAlwaysOnTopAsync(bool alwaysOnTop)
+    {
+        SyncMiniPlayerAlwaysOnTopOnUi(alwaysOnTop);
+
+        if (_themeSettingsService != null)
+        {
+            await _themeSettingsService.UpdateMiniPlayerAlwaysOnTopAsync(alwaysOnTop).ConfigureAwait(false);
+        }
+    }
+
+    private void SyncMiniPlayerAlwaysOnTopOnUi(bool alwaysOnTop)
+    {
+        void Apply()
+        {
+            if (_disposed) return;
+            MiniPlayerAlwaysOnTop = alwaysOnTop;
         }
 
         if (_dispatcher != null)
@@ -734,6 +779,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
             _playerHudAppearance = PlayerHudAppearanceHelper.Sanitize(_themeSettingsService.CurrentSettings.PlayerHudAppearance);
             _playerHudStyle = PlayerHudStyleHelper.Sanitize(_themeSettingsService.CurrentSettings.PlayerHudStyle);
             _playerHudSizePercent = PlayerHudSizeHelper.Sanitize(_themeSettingsService.CurrentSettings.PlayerHudSizePercent);
+            _miniPlayerAlwaysOnTop = _themeSettingsService.CurrentSettings.MiniPlayerAlwaysOnTop;
             _themeSettingsService.SettingsChanged += OnThemeSettingsChanged;
         }
 
@@ -960,6 +1006,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         SyncPlayerHudAppearanceOnUi(settings.PlayerHudAppearance);
         SyncPlayerHudStyleOnUi(settings.PlayerHudStyle);
         SyncPlayerHudSizeOnUi(settings.PlayerHudSizePercent);
+        SyncMiniPlayerAlwaysOnTopOnUi(settings.MiniPlayerAlwaysOnTop);
     }
 
     public void Dispose()
@@ -984,6 +1031,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
             SyncPlayerHudAppearanceOnUi(settings.PlayerHudAppearance);
             SyncPlayerHudStyleOnUi(settings.PlayerHudStyle);
             SyncPlayerHudSizeOnUi(settings.PlayerHudSizePercent);
+            SyncMiniPlayerAlwaysOnTopOnUi(settings.MiniPlayerAlwaysOnTop);
         }
 
         await LoadLibrariesAsync();

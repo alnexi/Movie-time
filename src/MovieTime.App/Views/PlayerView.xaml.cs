@@ -688,7 +688,7 @@ public sealed partial class PlayerView : UserControl
                 VolumeControlBorder, SpeedControlBorder,
                 InfoButtonBorder, InSightButtonBorder, ContinueWatchingButtonBorder, HudAppearanceButtonBorder,
                 PreviousPlaylistBorder, SeekBackwardBorder, SeekForwardBorder, NextPlaylistBorder,
-                SubtitleButtonBorder, AudioButtonBorder, FullscreenButtonBorder, NextEpisodeBorder
+                SubtitleButtonBorder, AudioButtonBorder, FullscreenButtonBorder, MiniPlayerButtonBorder, NextEpisodeBorder
             })
             {
                 if (pill == null) continue;
@@ -735,7 +735,7 @@ public sealed partial class PlayerView : UserControl
             foreach (var iconCircle in new[]
             {
                 PreviousPlaylistBorder, SeekBackwardBorder, SeekForwardBorder, NextPlaylistBorder,
-                SubtitleButtonBorder, AudioButtonBorder, FullscreenButtonBorder
+                SubtitleButtonBorder, AudioButtonBorder, FullscreenButtonBorder, MiniPlayerButtonBorder
             })
             {
                 if (iconCircle == null) continue;
@@ -888,6 +888,41 @@ public sealed partial class PlayerView : UserControl
         _isSecondaryWindow = true;
         BackButton.Visibility = Visibility.Collapsed;
         HomeButton.Visibility = Visibility.Collapsed;
+    }
+
+    /// <summary>
+    /// The native VideoView surface this player renders into. The Floating Mini Player moves this exact
+    /// instance into its own view rather than creating a second surface, so the swap chain and the LibVLC
+    /// output are the ones already playing.
+    /// </summary>
+    public LibVLCSharp.Platforms.Windows.VideoView VideoSurface => LibVlcVideoView;
+
+    /// <summary>
+    /// Puts the adopted surface back into this player's visual tree after the mini player releases it.
+    /// </summary>
+    public void RestoreVideoSurface(LibVLCSharp.Platforms.Windows.VideoView? videoView)
+    {
+        if (videoView == null)
+        {
+            return;
+        }
+
+        try
+        {
+            // The surface may still be in the mini player's tree; removing it there keeps one parent.
+            if (videoView.Parent is Panel previousParent && !ReferenceEquals(previousParent, PlayerRootGrid))
+            {
+                previousParent.Children.Remove(videoView);
+            }
+
+            // The surface belongs under the scrims and HUD, where it originally sat.
+            PlayerRootGrid.Children.Insert(0, videoView);
+            Canvas.SetZIndex(videoView, 0);
+        }
+        catch (Exception ex)
+        {
+            App.Logger?.LogWarning(ex, "Failed to restore the video surface into the normal player.");
+        }
     }
 
     /// <summary>
@@ -1417,7 +1452,15 @@ public sealed partial class PlayerView : UserControl
                 break;
 
             case VirtualKey.M:
-                vm.ToggleMuteCommand.Execute(null);
+                if (IsShiftDown())
+                {
+                    // Shift+M toggles the Floating Mini Player; plain M keeps toggling mute.
+                    vm.ToggleMiniPlayerCommand.Execute(null);
+                }
+                else
+                {
+                    vm.ToggleMuteCommand.Execute(null);
+                }
                 e.Handled = true;
                 break;
 
@@ -1507,6 +1550,22 @@ public sealed partial class PlayerView : UserControl
                 }
                 e.Handled = true;
                 break;
+        }
+    }
+
+    /// <summary>
+    /// True while Shift is held, so Shift+M can be told apart from plain M for mute.
+    /// </summary>
+    private static bool IsShiftDown()
+    {
+        try
+        {
+            var state = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift);
+            return state.HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+        }
+        catch
+        {
+            return false;
         }
     }
 

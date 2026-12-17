@@ -51,6 +51,7 @@ River’s library and watch history remain local. There are no cloud accounts, s
 - **Customizable Player HUD**: Clean, auto-hiding playback controls featuring a draggable timeline scrubber, elapsed/remaining time indicators, media stream information, and switchable **Tinted** (minimal contrast, default) and **Transparent** (classic Liquid Glass) HUD appearances under **Settings → Player**. New installations default to the recommended **75%** HUD size, saved sizes are preserved, and the configured size scales both Classic and Minimal modes. For TV episodes, an explicit **Next Episode** action appears with 90 seconds or less remaining when the next library episode is available.
 - **Modern Audio & Subtitle Menus**: Track menus use the same Glass/Tinted HUD surfaces, corner radii, typography and spacing, with a bright active-track indicator, hover/pressed states and subtle open/close motion. Embedded and external tracks, subtitle disabling (`Off`), and existing preferences are preserved.
 - **Compact Keyboard Feedback**: Volume, seek and playback-speed keyboard adjustments show a small animated indicator with the resulting volume percentage, seek direction and seconds, or playback speed. The indicator updates in place for repeated input and dismisses after 0.75 seconds without another adjustment instead of revealing the full HUD.
+- **Floating Mini Player**: Shrink the playing window into a compact floating window that keeps the video, audio and controls going. It stays above other windows (switchable under **Settings → Player**), moves by dragging its video, resizes from its edges while preserving the video's aspect ratio, and fades its single quiet control line away after a short inactivity period. Entering or leaving Mini Player mode never creates a second LibVLC session, restarts the video, resets the position, interrupts the audio or loses your track, speed and volume choices. Each playback window has its own mini player; **Shift+M** toggles it and **Esc** restores the full player.
 - **Comprehensive Audio & Subtitle Control**:
   - Switch between embedded audio streams or attach external audio files (`.mka`, `.aac`, `.mp3`) with `±100ms` sync adjustment.
   - Switch embedded subtitle tracks or load external subtitle files (`.srt`, `.ass`, `.ssa`, `.vtt`, `.sub`).
@@ -63,6 +64,7 @@ River’s library and watch history remain local. There are no cloud accounts, s
   - `0`–`9`: Jump to 0%–90% of video duration
   - `Up` / `Down`: Adjust volume in 5% steps
   - `M`: Mute / Unmute
+  - `Shift+M`: Enter / leave the Floating Mini Player
   - `[` / `]`: Decrease / increase playback speed by 0.1x
   - `F` / `Alt+Enter`: Toggle edge-to-edge fullscreen
   - `Esc`: Exit player and return to media details

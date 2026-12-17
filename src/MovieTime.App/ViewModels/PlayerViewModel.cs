@@ -81,6 +81,9 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
     private bool _isSubtitleMenuOpen;
     private bool _isInfoOpen;
     private bool _isFullscreen;
+    private bool _isMiniPlayerActive;
+    private int? _videoWidth;
+    private int? _videoHeight;
     private PlayerHudAppearance _hudAppearance = PlayerHudAppearance.Tinted;
     private PlayerHudStyle _hudStyle = PlayerHudStyleHelper.Default;
     private int _hudSizePercent = PlayerHudSizeHelper.Default;
@@ -119,6 +122,13 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
     public event Action<bool>? FullscreenToggled;
     public event Action<ExternalPlaybackBookmark>? ExternalPlaybackBookmarkCreated;
     public event Action<string, bool>? ExternalPlaybackFinished;
+
+    /// <summary>
+    /// Raised when this window's video should move into or out of its Floating Mini Player.
+    /// The playback session is never touched: the owning window re-parents its existing presentation,
+    /// so position, audio, tracks, speed and volume all continue uninterrupted.
+    /// </summary>
+    public event Action<bool>? MiniPlayerRequested;
 
     public int MovieId => _movieId;
     public int EpisodeId => _episodeId;
@@ -419,6 +429,103 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         set => SetProperty(ref _isFullscreen, value);
     }
 
+    /// <summary>
+    /// True while this window's video is presented in its Floating Mini Player. It is presentation
+    /// state only: no playback call, media open or engine change happens when it flips, and each
+    /// playback window owns its own value.
+    /// </summary>
+    public bool IsMiniPlayerActive
+    {
+        get => _isMiniPlayerActive;
+        private set
+        {
+            if (SetProperty(ref _isMiniPlayerActive, value))
+            {
+                OnPropertyChanged(nameof(IsMiniPlayerAvailable));
+                OnPropertyChanged(nameof(MiniPlayerActionGlyph));
+            }
+        }
+    }
+
+    /// <summary>
+    /// True when the mini player can be entered: the window has media loaded and is not showing an error.
+    /// </summary>
+    public bool IsMiniPlayerAvailable => !HasError && !string.IsNullOrWhiteSpace(_filePath);
+
+    /// <summary>The transport-bar icon for the mini player action: shrink, or restore when already floating.</summary>
+    public string MiniPlayerActionGlyph => IsMiniPlayerActive ? "\uE740" : "\uE93C";
+
+    /// <summary>
+    /// The playing video's aspect ratio, used to size and resize the mini player so the picture is never
+    /// stretched. Falls back to 16:9 until the media's dimensions are known.
+    /// </summary>
+    public double AspectRatioForMiniPlayer =>
+        MiniPlayerLayout.GetAspectRatio(_videoWidth, _videoHeight);
+
+    /// <summary>
+    /// Enter or leave the Floating Mini Player for this window. Called by the owning window's action and
+    /// by the Shift+M shortcut; it carries no playback state, so it is safe to invoke repeatedly.
+    /// </summary>
+    public void ToggleMiniPlayer()
+    {
+        if (IsMiniPlayerActive)
+        {
+            ExitMiniPlayer();
+            return;
+        }
+
+        EnterMiniPlayer();
+    }
+
+    /// <summary>
+    /// Asks the owning window to move this session's presentation into its floating mini player. The window
+    /// reports the outcome back through <see cref="ApplyMiniPlayerState"/>, so the view model never claims a
+    /// presentation the window did not apply. Returns false when there is nothing to present.
+    /// </summary>
+    public bool EnterMiniPlayer()
+    {
+        if (_disposed || IsMiniPlayerActive || !IsMiniPlayerAvailable)
+        {
+            return false;
+        }
+
+        MiniPlayerRequested?.Invoke(true);
+        return true;
+    }
+
+    /// <summary>
+    /// Asks the owning window to return this session's presentation to the normal player.
+    /// Returns false when the mini player is not active.
+    /// </summary>
+    public bool ExitMiniPlayer()
+    {
+        if (_disposed || !IsMiniPlayerActive)
+        {
+            return false;
+        }
+
+        MiniPlayerRequested?.Invoke(false);
+        return true;
+    }
+
+    /// <summary>
+    /// Records the presentation the owning window actually applied. Called by the window after it has
+    /// successfully entered or left the mini player, so state and screen never disagree.
+    /// </summary>
+    /// <remarks>
+    /// This only records the state: the owning window owns the HUD countdown and reveals its controls after
+    /// the switch, so no timer is started here.
+    /// </remarks>
+    public void ApplyMiniPlayerState(bool isActive)
+    {
+        if (_disposed || _isMiniPlayerActive == isActive)
+        {
+            return;
+        }
+
+        IsMiniPlayerActive = isActive;
+    }
+
     public PlayerHudAppearance HudAppearance
     {
         get => _hudAppearance;
@@ -505,7 +612,13 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
     public bool HasError
     {
         get => _hasError;
-        set => SetProperty(ref _hasError, value);
+        set
+        {
+            if (SetProperty(ref _hasError, value))
+            {
+                OnPropertyChanged(nameof(IsMiniPlayerAvailable));
+            }
+        }
     }
 
     public string? ErrorMessage
@@ -621,6 +734,7 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
     public ICommand ToggleMuteCommand { get; }
     public ICommand ToggleFullscreenCommand { get; }
     public ICommand ToggleAudioMenuCommand { get; }
+    public ICommand ToggleMiniPlayerCommand { get; }
     public ICommand ToggleSubtitleMenuCommand { get; }
     public ICommand ToggleInfoCommand { get; }
     public ICommand BackCommand { get; }
@@ -705,6 +819,7 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         ToggleMuteCommand = new RelayCommand(OnToggleMute);
         ToggleFullscreenCommand = new RelayCommand(OnToggleFullscreen);
         ToggleAudioMenuCommand = new RelayCommand(() => IsAudioMenuOpen = !IsAudioMenuOpen);
+        ToggleMiniPlayerCommand = new RelayCommand(ToggleMiniPlayer);
         ToggleSubtitleMenuCommand = new RelayCommand(() => IsSubtitleMenuOpen = !IsSubtitleMenuOpen);
         ToggleInfoCommand = new RelayCommand(() => IsInfoOpen = !IsInfoOpen);
         BackCommand = new RelayCommand(OnBack);
@@ -831,6 +946,7 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         _filePath = targetPath;
         _isOnlinePlayback = false;
         OnPropertyChanged(nameof(IsOnlinePlayback));
+        OnPropertyChanged(nameof(IsMiniPlayerAvailable));
         _movieId = movieId ?? 0;
         _episodeId = episodeId ?? 0;
         _seriesId = 0;
@@ -987,6 +1103,7 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
         _playlistIndex = -1;
         OnPropertyChanged(nameof(FilePath));
         OnPropertyChanged(nameof(IsOnlinePlayback));
+        OnPropertyChanged(nameof(IsMiniPlayerAvailable));
         OnPropertyChanged(nameof(MediaFileId));
         OnPropertyChanged(nameof(HasPlaylistQueue));
         OnPropertyChanged(nameof(HasNextInPlaylist));
@@ -1209,6 +1326,9 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
                 ResolutionDisplay = mediaFile.VideoWidth.HasValue && mediaFile.VideoHeight.HasValue
                     ? $"{mediaFile.VideoWidth} x {mediaFile.VideoHeight}"
                     : "Unknown";
+                _videoWidth = mediaFile.VideoWidth;
+                _videoHeight = mediaFile.VideoHeight;
+                OnPropertyChanged(nameof(AspectRatioForMiniPlayer));
                 VideoCodecDisplay = mediaFile.VideoCodec ?? "Unknown";
                 AudioCodecDisplay = mediaFile.AudioCodec ?? "Unknown";
                 FormatDisplay = mediaFile.ContainerFormat?.ToUpperInvariant() ?? Path.GetExtension(_filePath).TrimStart('.').ToUpperInvariant();
@@ -1817,6 +1937,14 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
     public async Task StopPlaybackAsync()
     {
         CancelPlaybackSession();
+
+        // Playback is over, so the floating presentation must not outlive it. The window closes its mini
+        // player as part of the same transition; the stop that follows owns the session teardown.
+        if (IsMiniPlayerActive)
+        {
+            MiniPlayerRequested?.Invoke(false);
+            ApplyMiniPlayerState(false);
+        }
 
         var externalBookmark = CreateExternalBookmark();
         var isExternalSource = _mediaFileId <= 0 && !string.IsNullOrWhiteSpace(_filePath);

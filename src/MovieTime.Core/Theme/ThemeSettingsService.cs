@@ -370,6 +370,59 @@ public sealed class ThemeSettingsService : IThemeSettingsService
         }
     }
 
+    public async Task UpdateMiniPlayerAlwaysOnTopAsync(bool alwaysOnTop)
+    {
+        ThemeSettings? toNotify = null;
+
+        await _lock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (!_isLoaded)
+            {
+                var path = SettingsFilePath;
+                if (File.Exists(path))
+                {
+                    try
+                    {
+                        var json = await File.ReadAllTextAsync(path).ConfigureAwait(false);
+                        var deserialized = JsonSerializer.Deserialize<ThemeSettings>(json);
+                        if (deserialized != null)
+                        {
+                            deserialized.ThemeValue = Math.Clamp(deserialized.ThemeValue, 0.0, 1.0);
+                            deserialized.PlayerHudAppearance = PlayerHudAppearanceHelper.Sanitize(deserialized.PlayerHudAppearance);
+                            deserialized.PlayerHudStyle = PlayerHudStyleHelper.Sanitize(deserialized.PlayerHudStyle);
+                            deserialized.PlayerHudSizePercent = PlayerHudSizeHelper.Sanitize(deserialized.PlayerHudSizePercent);
+                            _currentSettings = deserialized;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex, "Failed to deserialize ThemeSettings from {Path} during mini player update.", path);
+                        _currentSettings = new ThemeSettings();
+                    }
+                }
+
+                _isLoaded = true;
+            }
+
+            if (_currentSettings.MiniPlayerAlwaysOnTop != alwaysOnTop || !File.Exists(SettingsFilePath))
+            {
+                _currentSettings.MiniPlayerAlwaysOnTop = alwaysOnTop;
+                await SaveInternalAsync(_currentSettings).ConfigureAwait(false);
+                toNotify = _currentSettings;
+            }
+        }
+        finally
+        {
+            _lock.Release();
+        }
+
+        if (toNotify != null)
+        {
+            SettingsChanged?.Invoke(toNotify);
+        }
+    }
+
     private async Task SaveInternalAsync(ThemeSettings settings)
     {
         try
