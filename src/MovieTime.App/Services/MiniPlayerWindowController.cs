@@ -256,31 +256,9 @@ public sealed class MiniPlayerWindowController : IDisposable
     }
 
     /// <summary>
-    /// Applies a window drag by a pointer delta in DIPs, keeping the mini player reachable on its
-    /// monitor. Returns the applied bounds.
-    /// </summary>
-    public MiniPlayerBounds Drag(MiniPlayerBounds startBounds, double widthDelta, double heightDelta)
-    {
-        if (_isDisposed || !_isActive || startBounds.IsEmpty)
-        {
-            return startBounds;
-        }
-
-        var moved = startBounds with
-        {
-            X = startBounds.X + (int)Math.Round(widthDelta),
-            Y = startBounds.Y + (int)Math.Round(heightDelta)
-        };
-
-        var clamped = MiniPlayerLayout.ClampToWorkArea(moved, CurrentWorkArea);
-        ApplyBounds(clamped);
-        _normalState.LastMiniPlayerBounds = clamped;
-        return clamped;
-    }
-
-    /// <summary>
     /// Applies a resize drag from one window edge, preserving the video's aspect ratio and respecting the
-    /// mini player's minimum and maximum sizes. Returns the applied bounds.
+    /// mini player's minimum and maximum sizes. The deltas are in physical pixels, as the pointer reports
+    /// them, and are converted to the DIPs the layout limits use. Returns the applied bounds.
     /// </summary>
     public MiniPlayerBounds Resize(
         MiniPlayerBounds startBounds,
@@ -294,11 +272,12 @@ public sealed class MiniPlayerWindowController : IDisposable
             return startBounds;
         }
 
+        var scale = GetDpiScale(_window);
         var resized = MiniPlayerLayout.ApplyResize(
             startBounds,
             edge,
-            (int)Math.Round(widthDelta),
-            (int)Math.Round(heightDelta),
+            (int)Math.Round(widthDelta / scale),
+            (int)Math.Round(heightDelta / scale),
             aspectRatio);
 
         var clamped = MiniPlayerLayout.ClampToWorkArea(resized, CurrentWorkArea);
