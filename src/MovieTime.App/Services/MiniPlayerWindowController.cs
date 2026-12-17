@@ -172,6 +172,11 @@ public sealed class MiniPlayerWindowController : IDisposable
             // change immediately pulls the window back onto a usable screen.
             _displayChangeHook ??= TryCreateDisplayChangeHook();
 
+            // While floating, the mini player keeps its picture on screen: a minimize (Win+Down or the
+            // taskbar menu, which bypasses the disabled minimize button) is undone by restoring the
+            // window. Playback is never touched by this.
+            AttachAppWindowChanged();
+
             try
             {
                 _window.Activate();
@@ -208,6 +213,7 @@ public sealed class MiniPlayerWindowController : IDisposable
         _isActive = false;
         _displayChangeHook?.Dispose();
         _displayChangeHook = null;
+        DetachAppWindowChanged();
 
         try
         {
@@ -368,6 +374,59 @@ public sealed class MiniPlayerWindowController : IDisposable
         }
     }
 
+    private void AttachAppWindowChanged()
+    {
+        var appWindow = AppWindowOrNull;
+        if (appWindow == null)
+        {
+            return;
+        }
+
+        appWindow.Changed -= OnAppWindowChanged;
+        appWindow.Changed += OnAppWindowChanged;
+    }
+
+    private void DetachAppWindowChanged()
+    {
+        var appWindow = AppWindowOrNull;
+        if (appWindow == null)
+        {
+            return;
+        }
+
+        appWindow.Changed -= OnAppWindowChanged;
+    }
+
+    /// <summary>
+    /// Keeps a floating mini player on screen when its window is minimized by a route that bypasses the
+    /// disabled minimize button (Win+Down, or the taskbar's Minimize). The window is restored rather than
+    /// hidden, so the picture stays visible and playback keeps running.
+    /// </summary>
+    /// <remarks>
+    /// This window owns the LibVLC surface, so another window cannot show the same session without a second
+    /// engine and a reopened media. Refusing the minimize is the smallest safe way to keep the floating
+    /// player visible for the embedded player, whose window is River's own window.
+    /// </remarks>
+    private void OnAppWindowChanged(AppWindow sender, AppWindowChangedEventArgs args)
+    {
+        if (_isDisposed || !_isActive || !args.DidPresenterChange)
+        {
+            return;
+        }
+
+        try
+        {
+            if (sender.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter)
+            {
+                presenter.Restore();
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogDebug(ex, "Could not keep the floating mini player visible after a minimize.");
+        }
+    }
+
     public void Dispose()
     {
         if (_isDisposed)
@@ -379,6 +438,7 @@ public sealed class MiniPlayerWindowController : IDisposable
 
         _displayChangeHook?.Dispose();
         _displayChangeHook = null;
+        DetachAppWindowChanged();
 
         if (_isActive)
         {

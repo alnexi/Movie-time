@@ -239,12 +239,15 @@ public sealed partial class PlaybackWindow : Window
             {
                 PlaybackPlayerView.Visibility = Visibility.Collapsed;
                 PlaybackMiniPlayerView.Visibility = Visibility.Visible;
+                PlaybackMiniPlayerView.SetPlaybackWindowActive(_isWindowActive);
                 PlaybackMiniPlayerView.FocusForPlayback();
             }
             else
             {
                 PlaybackMiniPlayerView.Visibility = Visibility.Collapsed;
+                PlaybackMiniPlayerView.SetPlaybackWindowActive(false);
                 PlaybackPlayerView.Visibility = Visibility.Visible;
+                PlaybackPlayerView.SetPlaybackWindowActive(_isWindowActive);
                 PlaybackPlayerView.FocusForPlayback();
             }
 

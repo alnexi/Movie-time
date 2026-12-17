@@ -5,14 +5,5 @@
     xmlns:views="using:MovieTime.App.Views"
     Title="River">
 
-    <!--
-        One window hosts one playback session in two presentations. The normal player and the Floating Mini
-        Player share the same PlayerViewModel and the same LibVLC surface: entering mini mode moves the
-        existing VideoView into MiniPlayerRoot, so the video never restarts and audio is never interrupted.
-    -->
-    <Grid x:Name="PlaybackRootGrid" Background="#000000">
-        <views:PlayerView x:Name="PlaybackPlayerView" />
-
-        <views:MiniPlayerView x:Name="PlaybackMiniPlayerView" Visibility="Collapsed" />
-    </Grid>
+    <views:PlayerView x:Name="PlaybackPlayerView" />
 </Window>

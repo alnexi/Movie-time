@@ -168,7 +168,15 @@ public sealed partial class MainWindow : Window
         this.Activated += (s, e) =>
         {
             _isWindowActive = e.WindowActivationState != WindowActivationState.Deactivated;
-            MainPlayerView.SetPlaybackWindowActive(_isWindowActive);
+            if (PlayerViewModel.IsMiniPlayerActive)
+            {
+                MainMiniPlayerView.SetPlaybackWindowActive(_isWindowActive);
+            }
+            else
+            {
+                MainPlayerView.SetPlaybackWindowActive(_isWindowActive);
+            }
+
             App.Logger?.LogInformation("MainWindow.Activated: WindowActivationState={State}", e.WindowActivationState);
         };
         this.VisibilityChanged += (s, e) => App.Logger?.LogInformation("MainWindow.VisibilityChanged: Visible={Visible}", e.Visible);
@@ -784,14 +792,18 @@ public sealed partial class MainWindow : Window
                 this.ExtendsContentIntoTitleBar = false;
                 HideAllViewsForMiniPlayer();
                 MainPlayerView.Visibility = Visibility.Collapsed;
+                MainPlayerView.SetPlaybackWindowActive(false);
                 MainMiniPlayerView.Visibility = Visibility.Visible;
+                MainMiniPlayerView.SetPlaybackWindowActive(_isWindowActive);
                 MainMiniPlayerView.FocusForPlayback();
             }
             else
             {
                 MainMiniPlayerView.Visibility = Visibility.Collapsed;
+                MainMiniPlayerView.SetPlaybackWindowActive(false);
                 this.ExtendsContentIntoTitleBar = true;
                 MainPlayerView.Visibility = Visibility.Visible;
+                MainPlayerView.SetPlaybackWindowActive(_isWindowActive);
                 MainPlayerView.FocusForPlayback();
             }
 
