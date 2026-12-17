@@ -133,7 +133,7 @@ public sealed partial class MiniPlayerView : UserControl
             HostedVideoView = videoView;
 
             // Keep the video under the scrims and controls rather than on top of them.
-            Panel.SetZIndex(videoView, 0);
+            Canvas.SetZIndex(videoView, 0);
 
             return true;
         }

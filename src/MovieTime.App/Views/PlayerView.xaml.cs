@@ -917,7 +917,7 @@ public sealed partial class PlayerView : UserControl
 
             // The surface belongs under the scrims and HUD, where it originally sat.
             PlayerRootGrid.Children.Insert(0, videoView);
-            Panel.SetZIndex(videoView, 0);
+            Canvas.SetZIndex(videoView, 0);
         }
         catch (Exception ex)
         {
