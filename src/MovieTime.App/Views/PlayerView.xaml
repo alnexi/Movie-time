@@ -520,6 +520,26 @@
                             </Border>
                         </Button>
 
+                        <!-- Mini Player Button -->
+                        <Button x:Name="MiniPlayerButton"
+                                Command="{x:Bind ViewModel.ToggleMiniPlayerCommand, Mode=OneWay}"
+                                IsEnabled="{x:Bind ViewModel.IsMiniPlayerAvailable, Mode=OneWay}"
+                                Style="{StaticResource HudActionButtonStyle}"
+                                Width="44" Height="44"
+                                CornerRadius="22"
+                                ToolTipService.ToolTip="{x:Bind ViewModel.MiniPlayerActionTooltip, Mode=OneWay}"
+                                AutomationProperties.Name="Mini Player">
+                            <Border x:Name="MiniPlayerButtonBorder"
+                                    Width="44" Height="44"
+                                    CornerRadius="22"
+                                    Background="{StaticResource LiquidGlassSurfaceBrush}"
+                                    BorderBrush="{StaticResource LiquidGlassBorderBrush}"
+                                    BorderThickness="1">
+                                <FontIcon Glyph="{x:Bind ViewModel.MiniPlayerActionGlyph, Mode=OneWay}"
+                                          FontSize="15" Foreground="#FFFFFF" />
+                            </Border>
+                        </Button>
+
                         <!-- Fullscreen Button -->
                         <Button Command="{x:Bind ViewModel.ToggleFullscreenCommand, Mode=OneWay}"
                                 Style="{StaticResource HudActionButtonStyle}"
@@ -894,6 +914,16 @@
                                     </MenuFlyout>
                                 </Button.Flyout>
                                 <FontIcon Glyph="&#xE713;" FontSize="13" Foreground="#FFFFFF" />
+                            </Button>
+                            <Button x:Name="MinimalMiniPlayerButton"
+                                    Command="{x:Bind ViewModel.ToggleMiniPlayerCommand, Mode=OneWay}"
+                                    IsEnabled="{x:Bind ViewModel.IsMiniPlayerAvailable, Mode=OneWay}"
+                                    Style="{StaticResource HudActionButtonStyle}"
+                                    Width="28" Height="28" CornerRadius="14"
+                                    ToolTipService.ToolTip="{x:Bind ViewModel.MiniPlayerActionTooltip, Mode=OneWay}"
+                                    AutomationProperties.Name="Mini Player">
+                                <FontIcon Glyph="{x:Bind ViewModel.MiniPlayerActionGlyph, Mode=OneWay}"
+                                          FontSize="13" Foreground="#FFFFFF" />
                             </Button>
                             <Button Command="{x:Bind ViewModel.ToggleFullscreenCommand, Mode=OneWay}"
                                     Style="{StaticResource HudActionButtonStyle}"

@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+Floating Mini Player. Local playback, online streaming, library data, update channels, release
+metadata and installer identity, paths and upgrade behaviour are unchanged.
+
+### Added
+- **Floating Mini Player**: A playback window can now be shrunk into a compact floating window that keeps its video, audio and controls playing. It is a borderless window with native rounded corners, kept above other application windows while **Settings → Player → Keep Mini Player above other windows** is on, and it appears in the player's transport row in both the Classic and Minimal HUD styles (and in every playback window).
+- **Mini Player Controls**: The floating window shows the video as its dominant element together with a compact progress bar, elapsed and total time, previous/next (when a playlist is open), play/pause, ±10 second seek, volume/mute, restore and close. The control line fades in on pointer movement and hides again after 2.2 seconds of inactivity, and it uses the same Glass/Tinted surfaces as the chosen HUD appearance.
+- **Mini Player Window Behaviour**: Drag the floating window by its video, or resize it from any of its edges and corners; the opposite edge stays where it is and every size fits the video's aspect ratio within 320×180 and 960×720. The window is kept reachable when moved towards or across a monitor edge, follows DPI changes across monitors, and is pulled back onto an available screen when a display is changed or a monitor is removed. Double-clicking restores the normal player.
+- **Keyboard**: **Shift+M** enters or leaves the Mini Player in any playback window, and every existing playback shortcut (`Space`/`K`, `J`/`L`, arrows, `0`–`9`, volume, speed, `M` mute) keeps working in mini mode. **Esc** restores the full player, and closing from the mini player follows the existing playback-close behaviour, so Continue Watching and progress are saved as usual.
+- **Settings**: **Settings → Player → Keep Mini Player above other windows** (on by default) is stored in the existing `theme_settings.json` alongside the HUD style, appearance and size preferences, and applies live to every open playback window.
+
+### Notes
+- **One Session, Two Presentations**: The mini player is the playback window itself rather than a second window over a second video surface. River renders into a WinUI swap chain bound to one window, so the existing `VideoView` is moved, together with its view model, from the normal player into the mini player and back. That is what guarantees the session is never recreated: no second LibVLC instance, no reopen, and no reset of the position, audio output, selected tracks, playback speed, volume or audio delay. Each playback window owns its own mini player state, so entering or leaving mini mode in one window never affects another.
+
+### Tests
+- Added coverage for aspect-preserving sizing and resizing, minimum and maximum sizes, default placement, off-screen clamping, monitor selection and restore-after-display-change; for the drag/resize hit regions and their cursors; for entering and leaving mini mode without reopening or stopping playback, with position, volume, speed, audio delay, tracks and compact keyboard feedback preserved; for per-window independence; for leaving mini mode when playback stops; and for the always-on-top preference persisting in the existing theme settings file.
+
+### Known Limitations
+- Native Windows visual and behavioural verification of the Floating Mini Player was not performed in this environment: always-on-top behaviour, borderless chrome, rounded corners, dragging, edge resizing, DPI changes across monitors and multi-monitor placement are implemented and covered by their calculations and state tests, but their on-screen behaviour has not been observed on Windows.
+- Going live during playback relies on the WinUI `VideoView` keeping its Direct3D swap chain when it is moved into another view in the same window. If a future Windows App SDK or LibVLCSharp release changes that, uninterrupted continuity needs to be re-verified on Windows.
+- Because the mini player is the same window, minimizing River while in mini mode minimizes the floating window; playback continues, but the picture is not visible until it is restored.
+
+---
+
 ## [2.1.1] - 2026-12-16 (River — Stable Bug Fix Release)
 
 Focused bug-fix release. Local library registration, SQLite data, playback controls, audio/subtitle selection, keyboard shortcuts, online streaming, explicit downloads, update channels and installer identity, paths and in-place upgrade behaviour are preserved.
