@@ -849,7 +849,7 @@ public sealed partial class MiniPlayerWindow : Window
         }
     }
 
-    private void OnPointerMovedWhilePressed(PointerRoutedEventArgs e)
+    private void OnPointerMovedWhilePressed(object sender, PointerRoutedEventArgs e)
     {
         if (!_isLoaded || _isDisposed)
         {
