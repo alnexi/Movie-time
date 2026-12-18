@@ -449,7 +449,7 @@ public sealed partial class MiniPlayerWindow : Window
         RestoreMouseCursor();
     }
 
-    private void OnWindowActivated(object sender, WindowActivatedEventArgs args)
+    private void OnWindowActivated(object sender, Microsoft.UI.Xaml.WindowActivatedEventArgs args)
     {
         _isWindowActive = args.WindowActivationState != WindowActivationState.Deactivated;
 
