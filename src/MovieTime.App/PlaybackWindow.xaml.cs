@@ -7,6 +7,7 @@ using Microsoft.UI.Xaml;
 using MovieTime.App.Common;
 using MovieTime.App.Services;
 using MovieTime.App.ViewModels;
+using MovieTime.Core.Playback;
 using MovieTime.Core.Streaming;
 using MovieTime.Core.Theme;
 
@@ -16,9 +17,10 @@ namespace MovieTime.App;
 /// A native playback window with an isolated LibVLC service and player view model.
 /// </summary>
 /// <remarks>
-/// The window presents one playback session in two forms: the normal player, and the Floating Mini Player.
-/// Both are views over the same <see cref="PlayerViewModel"/> and the same LibVLC surface, so switching
-/// between them never creates a second session, restarts the video, resets the position, interrupts the
+/// The window is the original playback window for one playback session. While the Floating Mini Player
+/// is active it stays open and alive with the same window handle, showing "Video moved to Mini Player",
+/// and the separate mini player window displays the session's same video surface. Switching between
+/// the two never creates a second session, restarts the video, resets the position, interrupts the
 /// audio, or loses the selected tracks, the playback speed or the volume.
 /// </remarks>
 public sealed partial class PlaybackWindow : Window
@@ -58,13 +60,16 @@ public sealed partial class PlaybackWindow : Window
         PlaybackPlayerView.UsePlayerService(_playerService);
         PlaybackPlayerView.UseSecondaryWindowLayout();
 
-        PlaybackMiniPlayerView.ViewModel = _playerViewModel;
-
-        _miniPlayerController = new MiniPlayerWindowController(this, _alwaysOnTopProvider, App.Logger);
+        // The mini player is its own window showing this session's existing video surface; this window
+        // stays open and alive as the original playback window throughout.
+        _miniPlayerController = new MiniPlayerWindowController(
+            this,
+            PlaybackPlayerView.VideoPanelSurface,
+            _playerService.Surface,
+            _playerViewModel,
+            _alwaysOnTopProvider,
+            App.Logger);
         _miniPlayerController.StateChanged += OnMiniPlayerStateChanged;
-        PlaybackMiniPlayerView.UseHostWindow(this, _miniPlayerController);
-        PlaybackMiniPlayerView.RestoreRequested += OnMiniPlayerRestoreRequested;
-        PlaybackMiniPlayerView.CloseRequested += OnMiniPlayerCloseRequested;
         _playerViewModel.MiniPlayerRequested += OnMiniPlayerRequested;
 
         try
@@ -195,65 +200,36 @@ public sealed partial class PlaybackWindow : Window
     // ================= FLOATING MINI PLAYER =================
 
     /// <summary>
-    /// Handles the view model's request to change presentation. The view model's state is only updated
-    /// after the window has actually applied the change, and reverted when it could not, so the reported
-    /// state always matches what is on screen.
+    /// Handles the view model's request to move this session's video into or out of the Floating Mini
+    /// Player. The controller shows or closes the separate mini window and attaches the same swap
+    /// chain to the right panel; it reports the applied state back to the view model, so the reported
+    /// state always matches what is on screen. This window is never closed or recreated.
     /// </summary>
     private void OnMiniPlayerRequested(bool enterMiniPlayer)
     {
         if (enterMiniPlayer)
         {
-            if (_miniPlayerController.IsActive)
-            {
-                _playerViewModel.ApplyMiniPlayerState(true);
-                return;
-            }
-
-            if (!PlaybackMiniPlayerView.AdoptVideoSurface(PlaybackPlayerView.VideoSurface) ||
-                !_miniPlayerController.Enter(_playerViewModel.AspectRatioForMiniPlayer))
-            {
-                // The window could not float, so the surface goes back and the normal player stays.
-                PlaybackPlayerView.RestoreVideoSurface(PlaybackMiniPlayerView.ReleaseVideoSurface());
-                _playerViewModel.ApplyMiniPlayerState(false);
-            }
-
+            _miniPlayerController.Enter(_playerViewModel.AspectRatioForMiniPlayer);
             return;
         }
 
-        if (_miniPlayerController.Exit())
-        {
-            PlaybackPlayerView.RestoreVideoSurface(PlaybackMiniPlayerView.ReleaseVideoSurface());
-        }
+        _miniPlayerController.Exit(MiniPlayerExitReason.RestoreRequested);
     }
 
     private void OnMiniPlayerStateChanged(bool isActive)
     {
         try
         {
-            PlaybackMiniPlayerView.SetMiniPlayerActive(isActive);
-
-            // Keep the Mini Player's surfaces on the same appearance as the normal player.
-            PlaybackMiniPlayerView.ApplyHudAppearance(_playerViewModel.HudAppearance);
-
-            if (isActive)
+            if (!isActive)
             {
-                PlaybackPlayerView.Visibility = Visibility.Collapsed;
-                PlaybackMiniPlayerView.Visibility = Visibility.Visible;
-                PlaybackMiniPlayerView.SetPlaybackWindowActive(_isWindowActive);
-                PlaybackMiniPlayerView.FocusForPlayback();
-            }
-            else
-            {
-                PlaybackMiniPlayerView.Visibility = Visibility.Collapsed;
-                PlaybackMiniPlayerView.SetPlaybackWindowActive(false);
-                PlaybackPlayerView.Visibility = Visibility.Visible;
+                // The video is back in this same window: restore its cursor and keyboard focus.
                 PlaybackPlayerView.SetPlaybackWindowActive(_isWindowActive);
                 PlaybackPlayerView.FocusForPlayback();
             }
-
-            // The window has applied the change, so the view model can report it truthfully.
-            _playerViewModel.ApplyMiniPlayerState(isActive);
-            _playerViewModel.TriggerInteraction();
+            else
+            {
+                PlaybackPlayerView.SetPlaybackWindowActive(false);
+            }
         }
         catch (Exception ex)
         {
@@ -261,32 +237,10 @@ public sealed partial class PlaybackWindow : Window
         }
     }
 
-    private void OnMiniPlayerRestoreRequested()
-    {
-        _playerViewModel.ExitMiniPlayer();
-    }
-
-    /// <summary>
-    /// Closing from the mini player follows the normal player's close behaviour: the playback is stopped
-    /// through the same cleanup path, so Continue Watching is saved exactly as it is from the full player.
-    /// </summary>
-    private void OnMiniPlayerCloseRequested()
-    {
-        _ = CloseAndWaitAsync();
-    }
-
     private void OnWindowActivated(object sender, WindowActivatedEventArgs args)
     {
         _isWindowActive = args.WindowActivationState != WindowActivationState.Deactivated;
-
-        if (_miniPlayerController.IsActive)
-        {
-            PlaybackMiniPlayerView.SetPlaybackWindowActive(_isWindowActive);
-        }
-        else
-        {
-            PlaybackPlayerView.SetPlaybackWindowActive(_isWindowActive);
-        }
+        PlaybackPlayerView.SetPlaybackWindowActive(_isWindowActive && !_miniPlayerController.IsActive);
     }
 
     private void OnWindowClosed(object sender, WindowEventArgs args)
@@ -294,13 +248,14 @@ public sealed partial class PlaybackWindow : Window
         _closeRequested = true;
 
         PlaybackPlayerView.SetPlaybackWindowActive(false);
-        PlaybackMiniPlayerView.SetPlaybackWindowActive(false);
 
-        _miniPlayerController.StateChanged -= OnMiniPlayerStateChanged;
-        _miniPlayerController.Dispose();
-        PlaybackMiniPlayerView.RestoreRequested -= OnMiniPlayerRestoreRequested;
-        PlaybackMiniPlayerView.CloseRequested -= OnMiniPlayerCloseRequested;
         _playerViewModel.MiniPlayerRequested -= OnMiniPlayerRequested;
+        _miniPlayerController.StateChanged -= OnMiniPlayerStateChanged;
+
+        // Closing this original playback window while its mini player is active closes the mini
+        // player safely too, and the playback session stops with this window below.
+        _miniPlayerController.OwnerClosing();
+        _miniPlayerController.Dispose();
 
         _cursorMessageHook?.Dispose();
         _cursorMessageHook = null;

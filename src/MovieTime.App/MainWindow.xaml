@@ -55,13 +55,7 @@
         <controls:UpdateNotificationBanner x:Name="MainUpdateNotificationBanner"
                                            ViewModel="{x:Bind UpdateNotificationViewModel, Mode=OneWay}" />
 
-        <!-- 11. Floating Mini Player presentation for the embedded player -->
-        <!-- Shares the main player's view model and its LibVLC surface, so mini mode never restarts
-             playback. Only one presentation is visible at a time. -->
-        <views:MiniPlayerView x:Name="MainMiniPlayerView"
-                              Visibility="Collapsed" />
-
-        <!-- 12. Small Continue Watching chip for videos outside the registered library -->
+        <!-- 11. Small Continue Watching chip for videos outside the registered library -->
         <Border x:Name="ContinueWatchingChip"
                 Visibility="Collapsed"
                 HorizontalAlignment="Right"

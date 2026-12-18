@@ -247,6 +247,36 @@ public sealed class MiniPlayerTests : IDisposable
     }
 
     [Fact]
+    public void ApplyResize_FromTheCompactDefaultKeepsTheAspectRatioAndLimits()
+    {
+        var start = MiniPlayerLayout.DefaultBounds(WorkArea, Wide);
+        Assert.Equal(320, start.Width);
+        Assert.Equal(180, start.Height);
+
+        var grown = MiniPlayerLayout.ApplyResize(start, MiniPlayerResizeEdge.BottomRight, 160, 0, Wide);
+        Assert.Equal(480, grown.Width);
+        Assert.Equal(270, grown.Height);
+
+        var shrunk = MiniPlayerLayout.ApplyResize(start, MiniPlayerResizeEdge.BottomRight, -1000, 0, Wide);
+        Assert.Equal(MiniPlayerLayout.MinimumWidth, shrunk.Width);
+        Assert.Equal(MiniPlayerLayout.MinimumHeight, shrunk.Height);
+        Assert.Equal(Wide, shrunk.Width / (double)shrunk.Height, precision: 1);
+    }
+
+    [Fact]
+    public void RestoreOrDefault_KeepsTheUsersLastMiniPlayerSize()
+    {
+        var saved = new MiniPlayerBounds(1500, 800, 400, 225);
+
+        var restored = MiniPlayerLayout.RestoreOrDefault(saved, WorkArea, Wide);
+
+        Assert.Equal(1500, restored.X);
+        Assert.Equal(800, restored.Y);
+        Assert.Equal(400, restored.Width);
+        Assert.Equal(225, restored.Height);
+    }
+
+    [Fact]
     public void ApplyResize_WithoutAnEdgeLeavesTheWindowAlone()
     {
         var start = new MiniPlayerBounds(400, 300, 480, 270);
@@ -272,6 +302,46 @@ public sealed class MiniPlayerTests : IDisposable
         Assert.True(bounds.Right > WorkArea.X + (WorkArea.Width / 2), "The default position is on the right half of the screen.");
         Assert.True(bounds.Bottom > WorkArea.Y + (WorkArea.Height / 2), "The default position is on the lower half of the screen.");
         Assert.Equal(Wide, bounds.Width / (double)bounds.Height, precision: 1);
+    }
+
+    [Fact]
+    public void DefaultBounds_IsOneThirdOfThePreviousDefaultSize()
+    {
+        // The previous mini player opened at 960x540 on a 1920-wide work area (two thirds of its
+        // width). The redesigned mini player opens compact, at one third of those default dimensions.
+        var bounds = MiniPlayerLayout.DefaultBounds(WorkArea, Wide);
+
+        Assert.Equal(320, bounds.Width);
+        Assert.Equal(180, bounds.Height);
+        Assert.Equal(960 / 3, bounds.Width);
+        Assert.Equal(540 / 3, bounds.Height);
+    }
+
+    [Fact]
+    public void DefaultBounds_IsCompactRegardlessOfTheScreenSize()
+    {
+        var fullHd = MiniPlayerLayout.DefaultBounds(new MiniPlayerBounds(0, 0, 1920, 1040), Wide);
+        var qhd = MiniPlayerLayout.DefaultBounds(new MiniPlayerBounds(0, 0, 2560, 1400), Wide);
+        var ultrawide = MiniPlayerLayout.DefaultBounds(new MiniPlayerBounds(0, 0, 3440, 1400), Wide);
+
+        foreach (var bounds in new[] { fullHd, qhd, ultrawide })
+        {
+            Assert.Equal(320, bounds.Width);
+            Assert.Equal(180, bounds.Height);
+        }
+    }
+
+    [Theory]
+    [InlineData(4.0 / 3.0, 320, 240)]
+    [InlineData(1.0, 320, 320)]
+    [InlineData(21.0 / 9.0, 320, 137)]
+    public void DefaultBounds_KeepsTheVideosAspectRatioAtTheCompactWidth(double aspect, int expectedWidth, int expectedHeight)
+    {
+        var bounds = MiniPlayerLayout.DefaultBounds(WorkArea, aspect);
+
+        Assert.Equal(expectedWidth, bounds.Width);
+        Assert.Equal(expectedHeight, bounds.Height);
+        Assert.Equal(aspect, bounds.Width / (double)bounds.Height, precision: 1);
     }
 
     [Fact]
@@ -647,6 +717,137 @@ public sealed class MiniPlayerTests : IDisposable
         await vm.InitializeAsync(mediaFile);
 
         Assert.Equal(1440.0 / 1080.0, vm.AspectRatioForMiniPlayer, precision: 3);
+    }
+
+    // ================= PRESENTATION AND LIFECYCLE =================
+
+    [Fact]
+    public void Presentation_CanEnterOnlyFromTheNormalPresentation()
+    {
+        var presentation = new MiniPlayerPresentation();
+
+        Assert.True(presentation.CanEnter);
+        Assert.False(presentation.IsMiniPlayerActive);
+        Assert.True(presentation.IsOwnerAvailable);
+
+        Assert.True(presentation.MarkEntered());
+        Assert.True(presentation.IsMiniPlayerActive);
+        Assert.False(presentation.CanEnter);
+
+        // A repeated enter never opens a second mini player for the same session.
+        Assert.False(presentation.MarkEntered());
+        Assert.True(presentation.IsMiniPlayerActive);
+    }
+
+    [Theory]
+    [InlineData(MiniPlayerExitReason.RestoreRequested)]
+    [InlineData(MiniPlayerExitReason.MiniPlayerClosed)]
+    [InlineData(MiniPlayerExitReason.PlaybackEnded)]
+    [InlineData(MiniPlayerExitReason.PlaybackError)]
+    public void Presentation_LeavingMiniRestoresToTheOriginalPlaybackWindow(MiniPlayerExitReason reason)
+    {
+        var presentation = new MiniPlayerPresentation();
+        Assert.True(presentation.MarkEntered());
+
+        var outcome = presentation.DecideExit(reason);
+
+        // The original playback window stays open and available throughout, so the video returns to it.
+        Assert.Equal(MiniPlayerExitOutcome.RestoreToOwner, outcome);
+        Assert.False(presentation.IsMiniPlayerActive);
+        Assert.True(presentation.IsOwnerAvailable);
+        Assert.True(presentation.CanEnter);
+    }
+
+    [Fact]
+    public void Presentation_SupportsRepeatedRestoreAndMiniTransitions()
+    {
+        var presentation = new MiniPlayerPresentation();
+
+        for (var transition = 0; transition < 5; transition++)
+        {
+            Assert.True(presentation.MarkEntered());
+            Assert.True(presentation.IsMiniPlayerActive);
+
+            Assert.Equal(MiniPlayerExitOutcome.RestoreToOwner, presentation.DecideExit(MiniPlayerExitReason.RestoreRequested));
+            Assert.False(presentation.IsMiniPlayerActive);
+            Assert.True(presentation.CanEnter);
+        }
+    }
+
+    [Fact]
+    public void Presentation_ExitWithoutMiniPlayerDoesNothing()
+    {
+        var presentation = new MiniPlayerPresentation();
+
+        Assert.Equal(MiniPlayerExitOutcome.None, presentation.DecideExit(MiniPlayerExitReason.RestoreRequested));
+        Assert.Equal(MiniPlayerExitOutcome.None, presentation.DecideExit(MiniPlayerExitReason.MiniPlayerClosed));
+        Assert.True(presentation.CanEnter);
+    }
+
+    [Theory]
+    [InlineData(MiniPlayerExitReason.OwnerClosing)]
+    [InlineData(MiniPlayerExitReason.ApplicationShutdown)]
+    public void Presentation_ClosingTheOriginalWindowClosesTheMiniPlayerAndStops(MiniPlayerExitReason reason)
+    {
+        var presentation = new MiniPlayerPresentation();
+        Assert.True(presentation.MarkEntered());
+
+        var outcome = presentation.DecideExit(reason);
+
+        // The original window is going away, so the mini player must not try to return the video to it.
+        Assert.Equal(MiniPlayerExitOutcome.CloseMiniPlayerAndStop, outcome);
+        Assert.False(presentation.IsMiniPlayerActive);
+        Assert.False(presentation.IsOwnerAvailable);
+        Assert.False(presentation.CanEnter);
+        Assert.False(presentation.MarkEntered());
+    }
+
+    [Fact]
+    public void Presentation_ClosingTheMiniPlayerAfterTheOriginalWindowStops()
+    {
+        var presentation = new MiniPlayerPresentation();
+        Assert.True(presentation.MarkEntered());
+
+        // The original playback window closes first, while the mini player is active.
+        Assert.Equal(MiniPlayerExitOutcome.CloseMiniPlayerAndStop, presentation.DecideExit(MiniPlayerExitReason.OwnerClosing));
+
+        // Nothing remains to restore to, so a later mini player close is a no-op rather than an error.
+        Assert.Equal(MiniPlayerExitOutcome.None, presentation.DecideExit(MiniPlayerExitReason.MiniPlayerClosed));
+        Assert.False(presentation.IsMiniPlayerActive);
+    }
+
+    [Fact]
+    public void Presentation_OwnerClosingBeforeAnyMiniPlayerLeavesItUnavailable()
+    {
+        var presentation = new MiniPlayerPresentation();
+
+        Assert.Equal(MiniPlayerExitOutcome.None, presentation.DecideExit(MiniPlayerExitReason.OwnerClosing));
+        Assert.False(presentation.IsOwnerAvailable);
+        Assert.False(presentation.CanEnter);
+        Assert.False(presentation.MarkEntered());
+    }
+
+    [Fact]
+    public void Presentation_EachPlaybackWindowIsIndependent()
+    {
+        var mainWindow = new MiniPlayerPresentation();
+        var secondaryWindow = new MiniPlayerPresentation();
+
+        Assert.True(mainWindow.MarkEntered());
+        Assert.True(mainWindow.IsMiniPlayerActive);
+        Assert.False(secondaryWindow.IsMiniPlayerActive);
+        Assert.True(secondaryWindow.CanEnter);
+
+        Assert.True(secondaryWindow.MarkEntered());
+        Assert.Equal(MiniPlayerExitOutcome.RestoreToOwner, mainWindow.DecideExit(MiniPlayerExitReason.RestoreRequested));
+        Assert.True(mainWindow.CanEnter);
+        Assert.True(secondaryWindow.IsMiniPlayerActive);
+
+        // Closing the main window never affects the independent secondary window's mini player.
+        mainWindow.MarkOwnerClosed();
+        Assert.False(mainWindow.CanEnter);
+        Assert.True(secondaryWindow.IsMiniPlayerActive);
+        Assert.Equal(MiniPlayerExitOutcome.RestoreToOwner, secondaryWindow.DecideExit(MiniPlayerExitReason.RestoreRequested));
     }
 
     // ================= SETTINGS =================
