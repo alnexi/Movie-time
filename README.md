@@ -12,7 +12,7 @@
   <a href="https://github.com/alnexi/Movie-time"><img src="https://img.shields.io/badge/Windows-10%20%7C%2011%20(x64)-0078D7?logo=windows" alt="Windows 10 and 11 x64" /></a>
   <a href="https://dotnet.microsoft.com/"><img src="https://img.shields.io/badge/.NET-10.0%20LTS%20(x64)-512BD4?logo=dotnet" alt=".NET 10" /></a>
   <a href="https://learn.microsoft.com/en-us/windows/apps/winui/winui3/"><img src="https://img.shields.io/badge/WinUI%203-Windows%20App%20SDK%201.7-0078D7" alt="WinUI 3" /></a>
-  <a href="https://github.com/alnexi/Movie-time/releases/tag/v2.2.0-beta.1"><img src="https://img.shields.io/badge/Developer%20Beta-v2.2.0--beta.1-blue" alt="Developer Beta v2.2.0-beta.1" /></a>
+  <a href="https://github.com/alnexi/Movie-time/releases/tag/v2.2.1-beta.1"><img src="https://img.shields.io/badge/Developer%20Beta-v2.2.1--beta.1-blue" alt="Developer Beta v2.2.1-beta.1" /></a>
   <a href="https://github.com/alnexi/Movie-time/actions/workflows/windows-ci.yml"><img src="https://img.shields.io/badge/Automated%20Tests-Windows%20CI-brightgreen" alt="Windows CI tests" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT License" /></a>
 </p>
@@ -205,7 +205,7 @@ Both `River-Setup-x64.exe` and `River-Setup-x64.exe.sha256` are validated and ou
 
 ## Project Status & Limitations
 
-- **Current Version**: `v2.2.0-beta.1` (opt-in Developer Beta; Stable remains `v2.1.1`).
+- **Current Version**: `v2.2.1-beta.1` (opt-in Developer Beta; Stable remains `v2.1.1`).
 - **Maintenance**: Actively maintained.
 - **Hardware Platform**: River is built specifically for 64-bit (`x64`) Windows. 32-bit (x86) and ARM64 architectures are not currently supported.
 - **Storage Model**: River's library is designed for local and network-attached storage. Optional online streams are kept separate; River does not provide cloud synchronization or account login.
