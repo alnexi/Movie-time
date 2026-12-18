@@ -2182,12 +2182,31 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
     {
         RunOnUi(() =>
         {
+            // A failure must be visible in the original playback window, not hidden behind a mini
+            // player still showing the last frame, so the video returns to that same window first.
+            LeaveMiniPlayerForPlaybackStateChange();
             HasError = true;
             ErrorMessage = message;
             IsPlaying = false;
             StopHudInactivityTimer();
             IsControlsVisible = true;
         });
+    }
+
+    /// <summary>
+    /// Leaves the Floating Mini Player when playback ends or fails, so the original playback window
+    /// shows the ended state or the error itself. The window restores the video into the same original
+    /// window; nothing is reopened or restarted here.
+    /// </summary>
+    private void LeaveMiniPlayerForPlaybackStateChange()
+    {
+        if (!IsMiniPlayerActive)
+        {
+            return;
+        }
+
+        MiniPlayerRequested?.Invoke(false);
+        ApplyMiniPlayerState(false);
     }
 
     private List<(string FilePath, int? MovieId, string Title)> _playlistQueue = new();
@@ -2242,6 +2261,11 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
     {
         RunOnUi(async () =>
         {
+            // When the media ends in the mini player, the video returns to the original playback
+            // window so the ended state (and any next episode action) is visible there; a queued
+            // next item then plays in that same window.
+            LeaveMiniPlayerForPlaybackStateChange();
+
             await SaveProgressAsync(isFinished: true);
             _episodePlayerState = PlayerState.Ended;
             OnPropertyChanged(nameof(IsNextEpisodeButtonVisible));

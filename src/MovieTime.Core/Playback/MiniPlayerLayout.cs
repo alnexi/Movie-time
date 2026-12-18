@@ -42,17 +42,23 @@ public enum MiniPlayerResizeEdge
 /// </remarks>
 public static class MiniPlayerLayout
 {
-    /// <summary>Smallest practical mini-player width; the compact HUD fits at this size.</summary>
-    public const int MinimumWidth = 320;
+    /// <summary>
+    /// Default mini-player width: one third of the previous 960-DIP default, so the floating player
+    /// opens compact (320x180 for a 16:9 video) instead of taking a large part of the screen.
+    /// </summary>
+    public const int DefaultWidth = 320;
+
+    /// <summary>Smallest practical mini-player width; the four-button HUD still fits at this size.</summary>
+    public const int MinimumWidth = 160;
 
     /// <summary>Smallest practical mini-player height.</summary>
-    public const int MinimumHeight = 180;
+    public const int MinimumHeight = 90;
 
     /// <summary>Largest mini-player width, so it always reads as a floating window, not a player.</summary>
     public const int MaximumWidth = 960;
 
-    /// <summary>Largest mini-player height.</summary>
-    public const int MaximumHeight = 720;
+    /// <summary>Largest mini-player height, one third of the previous 720-DIP maximum.</summary>
+    public const int MaximumHeight = 540;
 
     /// <summary>Aspect ratio used when the playing video's own aspect ratio is not known.</summary>
     public const double DefaultAspectRatio = 16.0 / 9.0;
@@ -230,27 +236,26 @@ public static class MiniPlayerLayout
     }
 
     /// <summary>
-    /// The mini player's first position: inset from the bottom-right corner of the work area, above the
-    /// taskbar, where it obstructs the least.
+    /// The mini player's first position: compact (one third of the previous default size), inset from
+    /// the bottom-right corner of the work area, above the taskbar, where it obstructs the least. It
+    /// only shrinks below the default on a work area too small to hold it.
     /// </summary>
     public static MiniPlayerBounds DefaultBounds(MiniPlayerBounds workArea, double aspectRatio)
     {
+        var aspect = SanitizeAspectRatio(aspectRatio);
         if (workArea.IsEmpty)
         {
-            return FitToAspect(MinimumWidth, MinimumHeight, aspectRatio);
+            return FitToAspect(DefaultWidth, 0, aspect);
         }
 
         var availableWidth = Math.Max(MinimumVisibleExtent, workArea.Width - (DefaultMargin * 2));
         var availableHeight = Math.Max(MinimumVisibleExtent, workArea.Height - (DefaultMargin * 2));
-        var seedWidth = Math.Min(
-            Math.Min(availableWidth, MaximumWidth),
-            // Two thirds of the work area's width keeps the mini player clearly secondary.
-            Math.Max(MinimumWidth, (int)Math.Round(workArea.Width * 2.0 / 3.0)));
+        var seedWidth = Math.Min(Math.Min(DefaultWidth, MaximumWidth), availableWidth);
 
-        var size = FitToAspect(seedWidth, 0, aspectRatio);
+        var size = FitToAspect(seedWidth, 0, aspect);
         if (size.Height > availableHeight)
         {
-            var shrunk = FitToAspect((int)Math.Round(availableHeight * SanitizeAspectRatio(aspectRatio)), 0, aspectRatio);
+            var shrunk = FitToAspect((int)Math.Round(availableHeight * aspect), 0, aspect);
             if (shrunk.Height <= availableHeight)
             {
                 size = shrunk;

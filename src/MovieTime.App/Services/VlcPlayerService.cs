@@ -4,20 +4,19 @@ using System.Diagnostics;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
-using LibVLCSharp.Platforms.Windows;
 using LibVLCSharp.Shared;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using MovieTime.Core.Playback;
 using MovieTime.Core.Streaming;
 
 namespace MovieTime.App.Services;
 
 /// <summary>
-/// Hardware-accelerated video playback service wrapping LibVLC and LibVLCSharp.WinUI.
-/// Renders directly into a native WinUI 3 VideoView using Direct3D11 swap chains while keeping
-/// all expensive native initialization and media lifecycle calls off the UI thread.
+/// Hardware-accelerated video playback service wrapping LibVLC.
+/// Renders directly into a WinUI 3 SwapChainPanel through a playback-owned Direct3D11 swap chain while
+/// keeping all expensive native initialization and media lifecycle calls off the UI thread.
 /// </summary>
 public sealed class VlcPlayerService : IVlcPlayerService
 {
@@ -38,7 +37,7 @@ public sealed class VlcPlayerService : IVlcPlayerService
     private bool _isSeekWorkerRunning;
 
     private Media? _currentMedia;
-    private volatile VideoView? _attachedVideoView;
+    private PlaybackSurface? _surface;
     private string? _currentFilePath;
     private volatile bool _onlineSession;
     private readonly OnlinePlaybackMonitor _onlineMonitor = new();
@@ -243,118 +242,85 @@ public sealed class VlcPlayerService : IVlcPlayerService
     }
 
     /// <summary>
-    /// Attaches the native WinUI 3 VideoView swap chain surface to the underlying LibVLC player.
-    /// Captures Direct3D11 swap chain options without blocking the UI thread.
+    /// The Direct3D11 surface this session renders into. The surface owns the swap chain for the whole
+    /// playback session, so the original playback window and the Floating Mini Player can display the
+    /// same video by attaching and detaching their own SwapChainPanels.
+    /// </summary>
+    public PlaybackSurface Surface => _surface ??= CreateSurface();
+
+    private PlaybackSurface CreateSurface()
+    {
+        var surface = new PlaybackSurface(_logger);
+        surface.Ready += OnSurfaceReady;
+        return surface;
+    }
+
+    /// <summary>
+    /// Attaches a WinUI 3 SwapChainPanel as the surface the underlying LibVLC player renders into.
     /// </summary>
     /// <remarks>
-    /// Each playback window owns one surface and one LibVLC instance. The surface options must be
+    /// Each playback window owns one surface and one LibVLC instance. The swap chain options must be
     /// known before the instance is created, otherwise LibVLC falls back to a standalone Direct3D11
-    /// output window instead of rendering inside the window's VideoView.
+    /// output window instead of rendering inside the window's panel. Attaching a panel after the swap
+    /// chain exists (for example when the video returns from the mini player) keeps the same swap chain
+    /// and the same LibVLC instance.
     /// </remarks>
-    public void AttachVideoView(VideoView videoView)
+    public bool AttachSurface(SwapChainPanel panel)
     {
         if (_isDisposed)
         {
             throw new ObjectDisposedException(nameof(VlcPlayerService));
         }
 
-        ArgumentNullException.ThrowIfNull(videoView);
+        ArgumentNullException.ThrowIfNull(panel);
 
-        if (ReferenceEquals(_attachedVideoView, videoView))
-        {
-            return;
-        }
-
-        if (_attachedVideoView != null)
-        {
-            _attachedVideoView.Initialized -= OnVideoViewInitialized;
-            _attachedVideoView.Unloaded -= OnVideoViewUnloaded;
-        }
-
-        _attachedVideoView = videoView;
+        var surface = Surface;
         _coordinator.AttachSurface();
 
-        _attachedVideoView.Initialized -= OnVideoViewInitialized;
-        _attachedVideoView.Initialized += OnVideoViewInitialized;
-        _attachedVideoView.Unloaded -= OnVideoViewUnloaded;
-        _attachedVideoView.Unloaded += OnVideoViewUnloaded;
-
-        // A window whose content is already visible when it is first laid out (every secondary
-        // playback window) can create its swap chain before this service is attached, so the
-        // Initialized event is never observed. Read the existing options directly in that case.
-        CaptureExistingSwapChainOptions(videoView);
-
-        var mp = ActiveMediaPlayer;
-        if (mp != null)
+        if (surface.IsReady)
         {
-            AttachMediaPlayerToVideoView(videoView, mp);
+            // The surface already has its swap chain, so the engine is bound to the same options; the
+            // coordinator only needs to know them in case the engine has not been created yet.
+            _coordinator.NotifySwapChainReady(surface.SwapChainOptions);
         }
 
-        _logger.LogInformation("[Playback] Attached VideoView to VlcPlayerService; subscribed to Initialized/Unloaded.");
+        var bound = surface.Bind(panel);
+        _logger.LogInformation(
+            "[Playback] Attached SwapChainPanel to VlcPlayerService (Bound={Bound}, HasSwapChain={HasSwapChain}).",
+            bound,
+            surface.IsReady);
+        return bound;
     }
 
     /// <summary>
-    /// Records swap chain options from a surface that already created its swap chain before this
-    /// service attached to it, so the engine is still created bound to that surface.
+    /// Detaches a panel that is about to leave the visual tree. The swap chain stays alive for the
+    /// playback session; only the panel stops displaying it.
     /// </summary>
-    private void CaptureExistingSwapChainOptions(VideoView videoView)
+    public void DetachSurface(SwapChainPanel panel)
     {
-        if (_coordinator.HasSwapChainOptions)
+        if (_isDisposed || _surface == null)
         {
             return;
         }
 
-        string[] options;
-        try
-        {
-            options = videoView.SwapChainOptions;
-        }
-        catch (InvalidOperationException)
-        {
-            // The surface has not created its swap chain yet; OnVideoViewInitialized delivers it.
-            return;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "[Playback] Could not read swap chain options from an already initialized VideoView.");
-            return;
-        }
-
-        if (options is { Length: > 0 })
-        {
-            _logger.LogInformation(
-                "[Playback] Captured {Count} existing VideoView swap chain option(s) on attach; the engine will render into this surface.",
-                options.Length);
-            _coordinator.NotifySwapChainReady(options);
-        }
+        _surface.Unbind(panel);
     }
 
-    private void OnVideoViewInitialized(object? sender, InitializedEventArgs e)
+    private void OnSurfaceReady(string[] options)
     {
         if (_isDisposed)
         {
             return;
         }
 
-        var options = e.SwapChainOptions;
         _logger.LogInformation(
-            "[Playback] VideoView.Initialized received on UI thread with {Count} swapchain option(s).",
-            options?.Length ?? 0);
+            "[Playback] Playback surface ready with {Count} swapchain option(s); binding the LibVLC engine to it.",
+            options.Length);
 
-        // Record swapchain options immediately and return from the UI event handler without any native blocking calls.
+        // Record swapchain options immediately and return from the UI event handler without any native
+        // blocking calls; engine creation runs on a background thread.
         _coordinator.NotifySwapChainReady(options);
         _ = EnsureInitializedWithSwapChainAsync(CancellationToken.None);
-    }
-
-    private void OnVideoViewUnloaded(object sender, RoutedEventArgs e)
-    {
-        if (_isDisposed)
-        {
-            return;
-        }
-
-        _logger.LogDebug("[Playback] VideoView.Unloaded raised; marking swapchain options invalidated.");
-        _coordinator.NotifySwapChainUnloaded();
     }
 
     private Task<EngineInitResult<NativeVlcSession>> EnsureInitializedWithSwapChainAsync(
@@ -426,7 +392,6 @@ public sealed class VlcPlayerService : IVlcPlayerService
         HookMediaPlayerEvents(mp);
 
         var session = new NativeVlcSession(libVlc, mp, OnLibVlcLog);
-        AttachMediaPlayerToVideoView(_attachedVideoView, mp);
 
         _logger.LogInformation(
             "[Playback] LibVLC session created off UI thread (LibVLC={LibVlcMs}ms, MediaPlayer={MpMs}ms, Total={TotalMs}ms).",
@@ -471,27 +436,6 @@ public sealed class VlcPlayerService : IVlcPlayerService
         optionsList.Add("--freetype-background-color=0");
         optionsList.Add($"--sub-margin={settings.GetSubMarginPixels()}");
         return optionsList;
-    }
-
-    private void AttachMediaPlayerToVideoView(VideoView? videoView, MediaPlayer mp)
-    {
-        if (videoView == null) return;
-
-        var dispatcher = videoView.DispatcherQueue;
-        if (dispatcher != null && !dispatcher.HasThreadAccess)
-        {
-            dispatcher.TryEnqueue(() =>
-            {
-                if (!_isDisposed && videoView.MediaPlayer != mp)
-                {
-                    videoView.MediaPlayer = mp;
-                }
-            });
-        }
-        else if (!_isDisposed && videoView.MediaPlayer != mp)
-        {
-            videoView.MediaPlayer = mp;
-        }
     }
 
     private void OnLibVlcLog(object? sender, LogEventArgs e)
@@ -654,7 +598,7 @@ public sealed class VlcPlayerService : IVlcPlayerService
                 if (!_coordinator.HasSwapChainOptions)
                 {
                     var waitSw = Stopwatch.StartNew();
-                    _logger.LogInformation("[Playback] Waiting off UI thread for VideoView SwapChain readiness...");
+                    _logger.LogInformation("[Playback] Waiting off UI thread for the playback surface SwapChain readiness...");
                     var swapOpts = await _coordinator.WaitForSwapChainReadyAsync(SwapChainWaitTimeout, ct).ConfigureAwait(false);
                     _logger.LogInformation(
                         "[Playback] SwapChain wait finished in {WaitMs}ms (Ready={Ready}).",
@@ -1397,29 +1341,6 @@ public sealed class VlcPlayerService : IVlcPlayerService
             _pendingSeekTimeMs = -1;
         }
 
-        if (_attachedVideoView != null)
-        {
-            var vv = _attachedVideoView;
-            _attachedVideoView = null;
-            try
-            {
-                if (vv.DispatcherQueue != null && !vv.DispatcherQueue.HasThreadAccess)
-                {
-                    vv.DispatcherQueue.TryEnqueue(() =>
-                    {
-                        vv.Initialized -= OnVideoViewInitialized;
-                        vv.Unloaded -= OnVideoViewUnloaded;
-                    });
-                }
-                else
-                {
-                    vv.Initialized -= OnVideoViewInitialized;
-                    vv.Unloaded -= OnVideoViewUnloaded;
-                }
-            }
-            catch { }
-        }
-
         try
         {
             var engine = _coordinator.CurrentEngine;
@@ -1435,6 +1356,19 @@ public sealed class VlcPlayerService : IVlcPlayerService
                 _currentMedia?.Dispose();
                 _currentMedia = null;
             }
+
+            // The LibVLC session is disposed first, so its video output has stopped before the swap
+            // chain and device the playback surface owns are released.
+            try
+            {
+                _surface?.Dispose();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "[Playback] Failed to dispose the playback surface.");
+            }
+
+            _surface = null;
 
             _logger.LogInformation("VlcPlayerService disposed cleanly.");
         }

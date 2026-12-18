@@ -7,7 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.2.1-beta.1] - Unreleased (River — Floating Mini Player Redesign and Playback Fix, Developer Beta)
+
+Opt-in **Developer Beta**, published as tag `v2.2.1-beta.1` and classified as Developer Beta by the updater,
+so only the Developer Beta channel offers it. Stable remains `2.1.1` and marked as the Latest release, and
+earlier releases are unchanged.
+
+Fixes the release-blocking defect in `2.2.0-beta.1` where the Floating Mini Player showed no video, and
+redesigns the mini player as a separate compact window. Local playback, online streaming, library data,
+update channels, release metadata and installer identity, paths and upgrade behaviour are unchanged.
+
+### Fixed
+- **Video Now Renders in the Mini Player**: The Mini Player no longer moves the WinUI `VideoView` between visual trees (which raised `Unloaded`, destroyed its swap chain and forced a new LibVLC engine without media). The playback session now owns one Direct3D11 composition swap chain for its whole lifetime (`PlaybackSurface`). The original playback window's `SwapChainPanel` and the mini player window's `SwapChainPanel` display that same swap chain, detached and reattached through `ISwapChainPanelNative` (WinUI 3 IID `63aad0b8-7c24-40ff-85a8-640d944cc325`) on the UI thread. LibVLC keeps rendering into the same swap chain, so real video frames appear in the mini player with no second engine, no media reopen and no restart.
+- **Original Playback Window Stays Open**: Entering mini mode no longer turns the playback window into the mini player. The original window keeps its window handle (HWND), size and state, and shows a clean **Video moved to Mini Player** message. Restoring returns the video to the same original window, never a new one. Closing the mini player restores the video to the open original window; closing the original window while the mini player is active closes the mini player and stops playback; media ending and playback errors return the video to the original window first; application shutdown closes the mini player safely. Repeated transitions are idempotent, and each playback window has its own mini player window, surface and state.
+- **Playback Continuity**: Position, play/pause state, playback speed, volume, selected audio and subtitle tracks, subtitle synchronisation, media identity, Continue Watching, playlist and episode context are untouched by entering or leaving mini mode; no media is reopened, seeked, stopped or restarted.
+
+### Changed
+- **Compact Default Size**: The mini player opens at **320×180** for a 16:9 video (one third of the previous 960×540 default), resizable from **160×90** to **960×540** while always preserving the video's aspect ratio, draggable anywhere on the desktop and kept within a sensible visible work area across monitors and DPI scaling. The user's last mini player size and position are remembered for the rest of the session.
+- **Four-Button HUD**: The crowded mini player HUD was replaced with a Classic-inspired capsule containing only **rewind 10 seconds**, **play/pause**, **forward 10 seconds** and **restore to the original River playback window**. Volume, mute, playlist previous/next, the timeline, time labels and other controls were removed from the mini player. The capsule appears when the pointer enters or moves over the mini player, fades away after 2.2 seconds of inactivity, and follows the existing Glass/Tinted HUD appearance.
+- **Rounded Appearance**: Borderless floating window with clearly rounded outer corners (Windows 11 DWM rounding, Windows 10 rounded window region fallback) and a matching rounded clip on the video, so no square video corner is visible inside the rounded window.
+
+### Removed
+- The in-window `MiniPlayerView` user control and the old window-shrinking `MiniPlayerWindowController` implementation.
+
+### Tests
+- Updated and added coverage for the compact one-third default size, compact sizing across screen sizes and video aspect ratios, resizing from the compact default within limits, remembering the user's last mini player size, and for the mini player presentation state machine: entering only from the normal presentation, restoring to the original window on restore, mini-window close, media end and playback error, closing the mini player and stopping when the original window closes or the app shuts down, repeated transitions, and independent state per playback window.
+
+### Known Limitations
+- Native Windows verification (launching River on Windows, playing a real video and observing real frames in the mini player, dragging, resizing, rounded corners, the four HUD actions and repeated restore/mini transitions) was not possible in the implementation environment; it must be verified on Windows before treating the video rendering as confirmed.
+
+---
+
 ## [2.2.0-beta.1] - Unreleased (River — Floating Mini Player, Developer Beta)
+
+> Superseded by `2.2.1-beta.1`, which fixes the Floating Mini Player showing no video.
 
 Opt-in **Developer Beta**, published as tag `v2.2.0-beta.1` and classified as Developer Beta by the updater,
 so only the Developer Beta channel offers it. Stable remains `2.1.1` and marked as the Latest release, and
