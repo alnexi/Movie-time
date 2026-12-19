@@ -59,11 +59,6 @@ public interface IThemeSettingsService
     Task UpdatePlayerHudSizeAsync(int sizePercent);
 
     /// <summary>
-    /// Updates and persists whether the Floating Mini Player stays above other application windows.
-    /// </summary>
-    Task UpdateMiniPlayerAlwaysOnTopAsync(bool alwaysOnTop);
-
-    /// <summary>
     /// Flushes any pending debounced disk writes immediately.
     /// </summary>
     Task FlushPendingSavesAsync();

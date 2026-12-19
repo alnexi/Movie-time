@@ -59,12 +59,6 @@ public sealed class ThemeSettings
     public int PlayerHudSizePercent { get; set; } = PlayerHudSizeHelper.Default;
 
     /// <summary>
-    /// Whether the Floating Mini Player stays above other application windows. Applies to every
-    /// playback window's mini player; the user can turn it off when it would obstruct their work.
-    /// </summary>
-    public bool MiniPlayerAlwaysOnTop { get; set; } = true;
-
-    /// <summary>
     /// Computes the corresponding categorical theme mode.
     /// </summary>
     public AppThemeMode Mode => ThemeValue switch

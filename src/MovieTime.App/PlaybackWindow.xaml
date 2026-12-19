@@ -5,14 +5,5 @@
     xmlns:views="using:MovieTime.App.Views"
     Title="River">
 
-    <!--
-        This window is the original playback window for one playback session. It stays open and alive
-        while the Floating Mini Player presents the video in its own separate window: the session's
-        Direct3D11 swap chain is shown by this window's PlayerView normally, and by the mini player
-        window while mini mode is active. Entering mini mode shows "Video moved to Mini Player" here
-        rather than closing or replacing this window.
-    -->
-    <Grid x:Name="PlaybackRootGrid" Background="#000000">
-        <views:PlayerView x:Name="PlaybackPlayerView" />
-    </Grid>
+    <views:PlayerView x:Name="PlaybackPlayerView" />
 </Window>

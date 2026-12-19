@@ -688,7 +688,7 @@ public sealed partial class PlayerView : UserControl
                 VolumeControlBorder, SpeedControlBorder,
                 InfoButtonBorder, InSightButtonBorder, ContinueWatchingButtonBorder, HudAppearanceButtonBorder,
                 PreviousPlaylistBorder, SeekBackwardBorder, SeekForwardBorder, NextPlaylistBorder,
-                SubtitleButtonBorder, AudioButtonBorder, FullscreenButtonBorder, MiniPlayerButtonBorder, NextEpisodeBorder
+                SubtitleButtonBorder, AudioButtonBorder, FullscreenButtonBorder, NextEpisodeBorder
             })
             {
                 if (pill == null) continue;
@@ -735,7 +735,7 @@ public sealed partial class PlayerView : UserControl
             foreach (var iconCircle in new[]
             {
                 PreviousPlaylistBorder, SeekBackwardBorder, SeekForwardBorder, NextPlaylistBorder,
-                SubtitleButtonBorder, AudioButtonBorder, FullscreenButtonBorder, MiniPlayerButtonBorder
+                SubtitleButtonBorder, AudioButtonBorder, FullscreenButtonBorder
             })
             {
                 if (iconCircle == null) continue;
@@ -891,52 +891,19 @@ public sealed partial class PlayerView : UserControl
     }
 
     /// <summary>
-    /// The video panel this player renders into. The Floating Mini Player displays the same playback
-    /// session's Direct3D11 swap chain through its own panel, and the original playback window keeps
-    /// this panel (and its window) open while the video is presented in the mini player.
-    /// </summary>
-    public SwapChainPanel VideoPanelSurface => VideoPanel;
-
-    /// <summary>
-    /// The VLC player service this view drives: the secondary window's own service, or the main
-    /// window's shared service. Used by the owning window to create its mini player controller.
-    /// </summary>
-    public VlcPlayerService? ResolvePlayerService()
-    {
-        try
-        {
-            return _playerServiceOverride
-                ?? App.Current?.Services.GetService<IVlcPlayerService>() as VlcPlayerService;
-        }
-        catch (Exception ex)
-        {
-            App.Logger?.LogDebug(ex, "Failed to resolve the player service from PlayerView.");
-            return null;
-        }
-    }
-
-    /// <summary>
-    /// Connects this player's SwapChainPanel to the VLC player service, so the session's own
-    /// Direct3D11 swap chain is displayed here. Calling it again after the video returned from the
-    /// Floating Mini Player reattaches the same swap chain, never a new engine or a reopened media.
+    /// Connects the native VideoView swapchain surface to the VLC player service.
     /// </summary>
     public void EnsureVideoSurfaceAttached()
     {
         try
         {
-            // While the Floating Mini Player presents this session, the same swap chain belongs to
-            // the mini window's panel; re-attaching it here would pull the video out of the mini player.
-            if (ViewModel?.IsMiniPlayerActive == true)
-            {
-                return;
-            }
-
-            var vlcService = ResolvePlayerService();
-            vlcService?.AttachSurface(VideoPanel);
+            var vlcService = _playerServiceOverride
+                ?? App.Current.Services.GetService<IVlcPlayerService>() as VlcPlayerService;
+            vlcService?.AttachVideoView(LibVlcVideoView);
         }
         catch (Exception ex)
         {
-            App.Logger?.LogError(ex, "Failed to attach the video surface in PlayerView: {Message}", ex.Message);
+            App.Logger?.LogError(ex, "Failed to attach VideoView in PlayerView: {Message}", ex.Message);
         }
     }
 
@@ -1198,19 +1165,10 @@ public sealed partial class PlayerView : UserControl
         }
     }
 
-    /// <summary>
-    /// The transfer message covers the normal player while the video is presented in the Floating
-    /// Mini Player; a double-click on it is not a double-click on the video, so it does not toggle
-    /// fullscreen. The video is restored from the mini player itself.
-    /// </summary>
-    private void OnMiniPlayerTransferOverlayDoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
-    {
-        e.Handled = true;
-    }
-
     private void OnPlayerRootDoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
     {
         if (ViewModel == null) return;
+
         // If double click originated inside interactive controls or flyout panels, ignore
         var element = e.OriginalSource as DependencyObject;
         while (element != null && element != this && element != PlayerRootGrid)
@@ -1459,15 +1417,7 @@ public sealed partial class PlayerView : UserControl
                 break;
 
             case VirtualKey.M:
-                if (IsShiftDown())
-                {
-                    // Shift+M toggles the Floating Mini Player; plain M keeps toggling mute.
-                    vm.ToggleMiniPlayerCommand.Execute(null);
-                }
-                else
-                {
-                    vm.ToggleMuteCommand.Execute(null);
-                }
+                vm.ToggleMuteCommand.Execute(null);
                 e.Handled = true;
                 break;
 
@@ -1560,28 +1510,12 @@ public sealed partial class PlayerView : UserControl
         }
     }
 
-    /// <summary>
-    /// True while Shift is held, so Shift+M can be told apart from plain M for mute.
-    /// </summary>
-    private static bool IsShiftDown()
-    {
-        try
-        {
-            var state = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift);
-            return state.HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
     private void SynchronizeMouseCursor()
     {
         bool shouldHideCursor = _isViewLoaded &&
                                 _isPlaybackWindowActive &&
                                 this.Visibility == Visibility.Visible &&
-                                ViewModel is { IsControlsVisible: false, IsMiniPlayerActive: false } &&
+                                ViewModel is { IsControlsVisible: false } &&
                                 IsPointerInsideClientArea();
         if (shouldHideCursor)
         {

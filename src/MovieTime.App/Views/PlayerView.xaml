@@ -4,6 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:lvs="using:LibVLCSharp.Platforms.Windows"
     xmlns:vm="using:MovieTime.App.ViewModels"
     mc:Ignorable="d"
     d:DataContext="{d:DesignInstance Type=vm:PlayerViewModel}"
@@ -217,15 +218,12 @@
         </Style>
     </UserControl.Resources>
 
-    <Grid x:Name="PlayerRootGrid" Background="Transparent" DoubleTapped="OnPlayerRootDoubleTapped">
+    <Grid x:Name="PlayerRootGrid" DoubleTapped="OnPlayerRootDoubleTapped">
 
         <!-- ================= 1. NATIVE HARDWARE VIDEO SURFACE ================= -->
-        <!-- The playback session's Direct3D11 composition swap chain is attached to this panel while
-             the video is shown here; the Floating Mini Player attaches the same swap chain to its own
-             panel while the video is presented there. -->
-        <SwapChainPanel x:Name="VideoPanel"
-                        HorizontalAlignment="Stretch"
-                        VerticalAlignment="Stretch" />
+        <lvs:VideoView x:Name="LibVlcVideoView"
+                       HorizontalAlignment="Stretch"
+                       VerticalAlignment="Stretch" />
 
         <!-- ================= 2. ATMOSPHERIC CINEMATIC VIGNETTE OVERLAYS ================= -->
         <!-- Top Gradient (Back button readability) -->
@@ -519,26 +517,6 @@
                                     BorderBrush="{StaticResource LiquidGlassBorderBrush}"
                                     BorderThickness="1">
                                 <FontIcon Glyph="&#xEC4F;" FontSize="18" Foreground="#FFFFFF" />
-                            </Border>
-                        </Button>
-
-                        <!-- Mini Player Button -->
-                        <Button x:Name="MiniPlayerButton"
-                                Command="{x:Bind ViewModel.ToggleMiniPlayerCommand, Mode=OneWay}"
-                                IsEnabled="{x:Bind ViewModel.IsMiniPlayerAvailable, Mode=OneWay}"
-                                Style="{StaticResource HudActionButtonStyle}"
-                                Width="44" Height="44"
-                                CornerRadius="22"
-                                ToolTipService.ToolTip="Mini Player (Shift+M)"
-                                AutomationProperties.Name="Mini Player">
-                            <Border x:Name="MiniPlayerButtonBorder"
-                                    Width="44" Height="44"
-                                    CornerRadius="22"
-                                    Background="{StaticResource LiquidGlassSurfaceBrush}"
-                                    BorderBrush="{StaticResource LiquidGlassBorderBrush}"
-                                    BorderThickness="1">
-                                <FontIcon Glyph="{x:Bind ViewModel.MiniPlayerActionGlyph, Mode=OneWay}"
-                                          FontSize="15" Foreground="#FFFFFF" />
                             </Border>
                         </Button>
 
@@ -916,16 +894,6 @@
                                     </MenuFlyout>
                                 </Button.Flyout>
                                 <FontIcon Glyph="&#xE713;" FontSize="13" Foreground="#FFFFFF" />
-                            </Button>
-                            <Button x:Name="MinimalMiniPlayerButton"
-                                    Command="{x:Bind ViewModel.ToggleMiniPlayerCommand, Mode=OneWay}"
-                                    IsEnabled="{x:Bind ViewModel.IsMiniPlayerAvailable, Mode=OneWay}"
-                                    Style="{StaticResource HudActionButtonStyle}"
-                                    Width="28" Height="28" CornerRadius="14"
-                                    ToolTipService.ToolTip="Mini Player (Shift+M)"
-                                    AutomationProperties.Name="Mini Player">
-                                <FontIcon Glyph="{x:Bind ViewModel.MiniPlayerActionGlyph, Mode=OneWay}"
-                                          FontSize="13" Foreground="#FFFFFF" />
                             </Button>
                             <Button Command="{x:Bind ViewModel.ToggleFullscreenCommand, Mode=OneWay}"
                                     Style="{StaticResource HudActionButtonStyle}"
@@ -1485,33 +1453,6 @@
                 </Button>
             </StackPanel>
         </Border>
-
-        <!-- ================= 8. MINI PLAYER TRANSFER MESSAGE ================= -->
-        <!-- While the session's video is presented in the Floating Mini Player, this original playback
-             window stays open and alive, with the same window handle, and shows where its video went
-             instead of an empty or restarted surface. Restoring removes this message and returns the
-             same video to the same window. -->
-        <Grid x:Name="MiniPlayerTransferOverlay"
-              Background="#FF05060A"
-              Visibility="{x:Bind ViewModel.IsMiniPlayerActive, Mode=OneWay}"
-              DoubleTapped="OnMiniPlayerTransferOverlayDoubleTapped">
-            <StackPanel HorizontalAlignment="Center"
-                        VerticalAlignment="Center"
-                        Spacing="12"
-                        MaxWidth="360"
-                        Margin="24">
-                <FontIcon Glyph="&#xE93C;"
-                          FontSize="30"
-                          Foreground="#C8C8D2"
-                          HorizontalAlignment="Center" />
-                <TextBlock Text="Video moved to Mini Player"
-                           FontSize="17"
-                           FontWeight="SemiBold"
-                           Foreground="#FFFFFF"
-                           TextAlignment="Center"
-                           TextWrapping="Wrap" />
-            </StackPanel>
-        </Grid>
 
     </Grid>
 </UserControl>

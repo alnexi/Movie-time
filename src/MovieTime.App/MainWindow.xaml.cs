@@ -30,11 +30,8 @@ public sealed partial class MainWindow : Window
     private readonly PlaybackWindowRegistry<PlaybackWindow> _playbackWindows = new();
     private readonly System.Collections.Generic.List<System.Threading.Tasks.Task> _playbackWindowCleanupTasks = new();
     private readonly ExternalPlaybackBookmarkStore _externalBookmarkStore = new();
-    private readonly MovieTime.Core.Theme.IThemeSettingsService? _themeSettingsService;
-    private MiniPlayerWindowController? _miniPlayerController;
     private bool _isClosingPlaybackWindows;
     private bool _isWindowActive;
-    private bool _isMiniPlayerAlwaysOnTop = true;
     private PlaybackCursorWindowMessageHook? _cursorMessageHook;
 
     /// <summary>
@@ -95,36 +92,6 @@ public sealed partial class MainWindow : Window
         this.ExtendsContentIntoTitleBar = true;
         Title = MovieTime.Core.AppConstants.ApplicationName;
 
-        // The Floating Mini Player preference applies to every window's mini player. The setting lives in
-        // the existing theme settings file, so no new file or dashboard is introduced.
-        _themeSettingsService = App.Current?.Services.GetService<MovieTime.Core.Theme.IThemeSettingsService>();
-        _isMiniPlayerAlwaysOnTop = _themeSettingsService?.CurrentSettings.MiniPlayerAlwaysOnTop ?? true;
-
-        // The embedded player's mini player is its own separate window showing this session's existing
-        // video surface; this main window stays open and alive as the original playback window.
-        var mainPlayerService = MainPlayerView.ResolvePlayerService();
-        if (mainPlayerService != null)
-        {
-            _miniPlayerController = new MiniPlayerWindowController(
-                this,
-                MainPlayerView.VideoPanelSurface,
-                mainPlayerService.Surface,
-                PlayerViewModel,
-                () => _isMiniPlayerAlwaysOnTop,
-                App.Logger);
-            _miniPlayerController.StateChanged += OnMainMiniPlayerStateChanged;
-            PlayerViewModel.MiniPlayerRequested += OnMainMiniPlayerRequested;
-        }
-        else
-        {
-            App.Logger?.LogWarning("MainWindow: no VLC player service is available for the Floating Mini Player.");
-        }
-
-        if (_themeSettingsService != null)
-        {
-            _themeSettingsService.SettingsChanged += OnMiniPlayerThemeSettingsChanged;
-        }
-
         try
         {
             this.AppWindow?.Resize(new Windows.Graphics.SizeInt32(1280, 800));
@@ -177,8 +144,7 @@ public sealed partial class MainWindow : Window
         this.Activated += (s, e) =>
         {
             _isWindowActive = e.WindowActivationState != WindowActivationState.Deactivated;
-            MainPlayerView.SetPlaybackWindowActive(_isWindowActive && _miniPlayerController?.IsActive != true);
-
+            MainPlayerView.SetPlaybackWindowActive(_isWindowActive);
             App.Logger?.LogInformation("MainWindow.Activated: WindowActivationState={State}", e.WindowActivationState);
         };
         this.VisibilityChanged += (s, e) => App.Logger?.LogInformation("MainWindow.VisibilityChanged: Visible={Visible}", e.Visible);
@@ -197,24 +163,6 @@ public sealed partial class MainWindow : Window
             OnlineStreamingViewModel.PlaybackRequested -= OnOnlinePlaybackRequested;
             OnlineStreamingViewModel.Dispose();
             UpdateNotificationViewModel?.Dispose();
-
-            // The main window's mini player goes with it: its window subclass, timers and events are released
-            // here so application shutdown leaves no native hook or subscription behind.
-            if (_themeSettingsService != null)
-            {
-                _themeSettingsService.SettingsChanged -= OnMiniPlayerThemeSettingsChanged;
-            }
-
-            PlayerViewModel.MiniPlayerRequested -= OnMainMiniPlayerRequested;
-            if (_miniPlayerController != null)
-            {
-                _miniPlayerController.StateChanged -= OnMainMiniPlayerStateChanged;
-                // Closing the original playback window while the mini player is active closes the mini
-                // player safely too; playback then stops with the main window below.
-                _miniPlayerController.OwnerClosing();
-                _miniPlayerController.Dispose();
-                _miniPlayerController = null;
-            }
         };
 
         _ = HomeViewModel.InitializeAsync();
@@ -704,12 +652,7 @@ public sealed partial class MainWindow : Window
             playerViewModel = ActivatorUtilities.CreateInstance<PlayerViewModel>(services, playerService, true);
             playerViewModel.ExternalPlaybackBookmarkCreated += OnExternalPlaybackBookmarkCreated;
             playerViewModel.ExternalPlaybackFinished += OnExternalPlaybackFinished;
-            playbackWindow = new PlaybackWindow(
-                filePath,
-                playerViewModel,
-                playerService,
-                OnPlaybackWindowClosed,
-                () => _isMiniPlayerAlwaysOnTop);
+            playbackWindow = new PlaybackWindow(filePath, playerViewModel, playerService, OnPlaybackWindowClosed);
 
             if (!_playbackWindows.TryAdd(filePath, playbackWindow))
             {
@@ -748,76 +691,6 @@ public sealed partial class MainWindow : Window
                 playerService?.Dispose();
             }
         }
-    }
-
-    // ================= FLOATING MINI PLAYER (embedded player) =================
-
-    /// <summary>
-    /// Handles the embedded player's request to move its video into or out of the Floating Mini Player.
-    /// The controller shows or closes the separate mini window and attaches the session's same video
-    /// surface to the right panel; it reports the applied state back to the view model. The main window
-    /// stays open and alive as the original playback window throughout: it shows "Video moved to Mini
-    /// Player" instead of a blank or recreated window.
-    /// </summary>
-    private void OnMainMiniPlayerRequested(bool enterMiniPlayer)
-    {
-        var controller = _miniPlayerController;
-        if (controller == null)
-        {
-            PlayerViewModel.ApplyMiniPlayerState(false);
-            return;
-        }
-
-        if (enterMiniPlayer)
-        {
-            controller.Enter(PlayerViewModel.AspectRatioForMiniPlayer);
-            return;
-        }
-
-        controller.Exit(MovieTime.Core.Playback.MiniPlayerExitReason.RestoreRequested);
-    }
-
-    private void OnMainMiniPlayerStateChanged(bool isActive)
-    {
-        try
-        {
-            if (isActive)
-            {
-                // The original window stays exactly as it is, showing the transfer message over the
-                // player; only its cursor hiding is suspended while the mini player presents the video.
-                MainPlayerView.SetPlaybackWindowActive(false);
-            }
-            else
-            {
-                // The video is back in the same main window: restore its cursor and keyboard focus.
-                MainPlayerView.SetPlaybackWindowActive(_isWindowActive);
-                MainPlayerView.FocusForPlayback();
-            }
-        }
-        catch (Exception ex)
-        {
-            App.Logger?.LogWarning(ex, "Failed to switch the main window after the mini player.");
-        }
-    }
-
-    private void OnMiniPlayerThemeSettingsChanged(MovieTime.Core.Theme.ThemeSettings settings)
-    {
-        DispatcherQueue.TryEnqueue(() =>
-        {
-            var alwaysOnTop = settings.MiniPlayerAlwaysOnTop;
-            if (_isMiniPlayerAlwaysOnTop == alwaysOnTop)
-            {
-                return;
-            }
-
-            _isMiniPlayerAlwaysOnTop = alwaysOnTop;
-            _miniPlayerController?.ApplyAlwaysOnTop(alwaysOnTop);
-
-            foreach (var playbackWindow in _playbackWindows.Snapshot())
-            {
-                playbackWindow.ApplyMiniPlayerAlwaysOnTop(alwaysOnTop);
-            }
-        });
     }
 
     private void OnPlaybackWindowClosed(PlaybackWindow playbackWindow)
@@ -993,13 +866,6 @@ public sealed partial class MainWindow : Window
     {
         if (MainPlayerView.Visibility == Visibility.Visible)
         {
-            // A floating mini player belongs to playback, so leaving the player returns it to the normal
-            // presentation before playback is stopped.
-            if (PlayerViewModel.IsMiniPlayerActive)
-            {
-                PlayerViewModel.ExitMiniPlayer();
-            }
-
             _ = PlayerViewModel.StopPlaybackAsync();
             MainPlayerView.Visibility = Visibility.Collapsed;
             SyncUpdateBannerContext();

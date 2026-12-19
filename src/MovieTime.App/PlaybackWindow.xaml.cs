@@ -7,70 +7,41 @@ using Microsoft.UI.Xaml;
 using MovieTime.App.Common;
 using MovieTime.App.Services;
 using MovieTime.App.ViewModels;
-using MovieTime.Core.Playback;
 using MovieTime.Core.Streaming;
-using MovieTime.Core.Theme;
 
 namespace MovieTime.App;
 
 /// <summary>
 /// A native playback window with an isolated LibVLC service and player view model.
 /// </summary>
-/// <remarks>
-/// The window is the original playback window for one playback session. While the Floating Mini Player
-/// is active it stays open and alive with the same window handle, showing "Video moved to Mini Player",
-/// and the separate mini player window displays the session's same video surface. Switching between
-/// the two never creates a second session, restarts the video, resets the position, interrupts the
-/// audio, or loses the selected tracks, the playback speed or the volume.
-/// </remarks>
 public sealed partial class PlaybackWindow : Window
 {
     private readonly PlayerViewModel _playerViewModel;
     private readonly VlcPlayerService _playerService;
     private readonly Action<PlaybackWindow>? _closedCallback;
-    private readonly MiniPlayerWindowController _miniPlayerController;
-    private readonly Func<bool>? _alwaysOnTopProvider;
     private Task? _cleanupTask;
     private bool _closeRequested;
     private PlaybackCursorWindowMessageHook? _cursorMessageHook;
-    private bool _isWindowActive;
 
     public string FilePath { get; }
     public PlayerViewModel PlayerViewModel => _playerViewModel;
     public Task CleanupTask => _cleanupTask ?? Task.CompletedTask;
 
-    /// <summary>True while this window's video is presented in its floating mini player.</summary>
-    public bool IsMiniPlayerActive => _miniPlayerController.IsActive;
-
     public PlaybackWindow(
         string filePath,
         PlayerViewModel playerViewModel,
         VlcPlayerService playerService,
-        Action<PlaybackWindow>? closedCallback = null,
-        Func<bool>? miniPlayerAlwaysOnTopProvider = null)
+        Action<PlaybackWindow>? closedCallback = null)
     {
         FilePath = filePath ?? throw new ArgumentNullException(nameof(filePath));
         _playerViewModel = playerViewModel ?? throw new ArgumentNullException(nameof(playerViewModel));
         _playerService = playerService ?? throw new ArgumentNullException(nameof(playerService));
         _closedCallback = closedCallback;
-        _alwaysOnTopProvider = miniPlayerAlwaysOnTopProvider;
 
         InitializeComponent();
         PlaybackPlayerView.ViewModel = _playerViewModel;
         PlaybackPlayerView.UsePlayerService(_playerService);
         PlaybackPlayerView.UseSecondaryWindowLayout();
-
-        // The mini player is its own window showing this session's existing video surface; this window
-        // stays open and alive as the original playback window throughout.
-        _miniPlayerController = new MiniPlayerWindowController(
-            this,
-            PlaybackPlayerView.VideoPanelSurface,
-            _playerService.Surface,
-            _playerViewModel,
-            _alwaysOnTopProvider,
-            App.Logger);
-        _miniPlayerController.StateChanged += OnMiniPlayerStateChanged;
-        _playerViewModel.MiniPlayerRequested += OnMiniPlayerRequested;
 
         try
         {
@@ -177,15 +148,6 @@ public sealed partial class PlaybackWindow : Window
         _ = _playerViewModel.InitializeOnlineAsync(source, startPositionMs);
     }
 
-    /// <summary>
-    /// Re-applies the always-on-top preference to a floating mini player, so a change made in Settings
-    /// takes effect immediately in every open window.
-    /// </summary>
-    public void ApplyMiniPlayerAlwaysOnTop(bool alwaysOnTop)
-    {
-        _miniPlayerController.ApplyAlwaysOnTop(alwaysOnTop);
-    }
-
     public Task CloseAndWaitAsync()
     {
         if (!_closeRequested)
@@ -197,66 +159,15 @@ public sealed partial class PlaybackWindow : Window
         return _cleanupTask ??= CleanupAsync();
     }
 
-    // ================= FLOATING MINI PLAYER =================
-
-    /// <summary>
-    /// Handles the view model's request to move this session's video into or out of the Floating Mini
-    /// Player. The controller shows or closes the separate mini window and attaches the same swap
-    /// chain to the right panel; it reports the applied state back to the view model, so the reported
-    /// state always matches what is on screen. This window is never closed or recreated.
-    /// </summary>
-    private void OnMiniPlayerRequested(bool enterMiniPlayer)
-    {
-        if (enterMiniPlayer)
-        {
-            _miniPlayerController.Enter(_playerViewModel.AspectRatioForMiniPlayer);
-            return;
-        }
-
-        _miniPlayerController.Exit(MiniPlayerExitReason.RestoreRequested);
-    }
-
-    private void OnMiniPlayerStateChanged(bool isActive)
-    {
-        try
-        {
-            if (!isActive)
-            {
-                // The video is back in this same window: restore its cursor and keyboard focus.
-                PlaybackPlayerView.SetPlaybackWindowActive(_isWindowActive);
-                PlaybackPlayerView.FocusForPlayback();
-            }
-            else
-            {
-                PlaybackPlayerView.SetPlaybackWindowActive(false);
-            }
-        }
-        catch (Exception ex)
-        {
-            App.Logger?.LogWarning(ex, "Failed to switch the playback window presentation.");
-        }
-    }
-
     private void OnWindowActivated(object sender, WindowActivatedEventArgs args)
     {
-        _isWindowActive = args.WindowActivationState != WindowActivationState.Deactivated;
-        PlaybackPlayerView.SetPlaybackWindowActive(_isWindowActive && !_miniPlayerController.IsActive);
+        PlaybackPlayerView.SetPlaybackWindowActive(args.WindowActivationState != WindowActivationState.Deactivated);
     }
 
     private void OnWindowClosed(object sender, WindowEventArgs args)
     {
         _closeRequested = true;
-
         PlaybackPlayerView.SetPlaybackWindowActive(false);
-
-        _playerViewModel.MiniPlayerRequested -= OnMiniPlayerRequested;
-        _miniPlayerController.StateChanged -= OnMiniPlayerStateChanged;
-
-        // Closing this original playback window while its mini player is active closes the mini
-        // player safely too, and the playback session stops with this window below.
-        _miniPlayerController.OwnerClosing();
-        _miniPlayerController.Dispose();
-
         _cursorMessageHook?.Dispose();
         _cursorMessageHook = null;
         _cleanupTask ??= CleanupAsync();
@@ -270,13 +181,6 @@ public sealed partial class PlaybackWindow : Window
 
     private void OnFullscreenToggled(bool isFullscreen)
     {
-        // Fullscreen belongs to the normal player; a floating mini player has its own compact bounds and
-        // never becomes a fullscreen window.
-        if (_miniPlayerController.IsActive)
-        {
-            return;
-        }
-
         try
         {
             AppWindow?.SetPresenter(isFullscreen
