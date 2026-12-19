@@ -160,7 +160,7 @@ jobs:
           $exitCode = 0
           try {
             & .\build-installer.ps1 `
-              -ProductVersion '2.2.1-beta.1' `
+              -ProductVersion '2.1.1' `
               -SourceCommit $env:VALIDATED_SHA *>&1 |
               Tee-Object -FilePath $logPath
             if ($LASTEXITCODE -ne 0) { $exitCode = $LASTEXITCODE }
