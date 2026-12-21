@@ -7,8 +7,13 @@
     xmlns:vm="using:MovieTime.App.ViewModels"
     xmlns:models="using:MovieTime.Core.Library.Models"
     xmlns:controls="using:MovieTime.App.Controls"
+    xmlns:local="using:MovieTime.App.Views"
     mc:Ignorable="d"
     d:DataContext="{d:DesignInstance Type=vm:SettingsViewModel}">
+
+    <UserControl.Resources>
+        <local:HudBackdropBlurBrush x:Key="HudBackdropBlurBrush" />
+    </UserControl.Resources>
 
     <Grid Background="{ThemeResource AppBackgroundBrush}">
         <!-- 1. Top Header Bar with Segmented Tabs -->
@@ -896,7 +901,7 @@
                                     Padding="14,10">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                     <FontIcon Glyph="&#xE946;" FontSize="13" Foreground="{ThemeResource AppTextSecondaryBrush}" />
-                                    <TextBlock Text="HUD style and HUD appearance are independent: either style works with Tinted or Liquid Glass, and both apply live to every open playback window."
+                                    <TextBlock Text="HUD style and HUD appearance are independent: either style works with Glass, Tinted, or Blur, and all three apply live to every open playback window."
                                                FontSize="11.5"
                                                Foreground="{ThemeResource AppTextSecondaryBrush}"
                                                TextWrapping="Wrap" />
@@ -933,14 +938,106 @@
                                 </StackPanel>
                             </Grid>
 
-                            <TextBlock Text="Choose a subtle dark tint or River's translucent Liquid Glass material. Appearance never changes the selected layout or its geometry."
+                            <TextBlock Text="Choose River's original Glass, a subtle dark Tinted surface, or native compositor Blur. Appearance never changes the selected layout or its geometry."
                                        FontSize="12.5"
                                        Foreground="{ThemeResource AppTextSecondaryBrush}"
                                        TextWrapping="Wrap"
                                        LineHeight="18" />
 
                             <StackPanel Spacing="12">
-                                <!-- Option 1: Tinted (Default) -->
+                                <!-- Option 1: Glass -->
+                                <Border Background="{ThemeResource AppGlassFillBrush}"
+                                        BorderBrush="{ThemeResource AppBorderBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="16"
+                                        Padding="16,14">
+                                    <RadioButton x:Name="TransparentHudRadioButton"
+                                                 GroupName="PlayerHudAppearanceGroup"
+                                                 IsChecked="{x:Bind ViewModel.IsGlassHudSelected, Mode=TwoWay}"
+                                                 HorizontalAlignment="Stretch"
+                                                 HorizontalContentAlignment="Stretch"
+                                                 Foreground="{ThemeResource AppTextPrimaryBrush}"
+                                                 AutomationProperties.Name="Glass">
+                                        <Grid ColumnDefinitions="*,Auto" Margin="6,0,0,0">
+                                            <StackPanel Grid.Column="0" Spacing="4" VerticalAlignment="Center" Margin="0,0,20,0">
+                                                <TextBlock Text="Glass"
+                                                           FontSize="14"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{ThemeResource AppTextPrimaryBrush}" />
+                                                <TextBlock Text="Classic River translucent Glass capsules and ringed circular controls suspended cleanly over the video frame."
+                                                           FontSize="12"
+                                                           Foreground="{ThemeResource AppTextSecondaryBrush}"
+                                                           TextWrapping="Wrap"
+                                                           LineHeight="17" />
+                                            </StackPanel>
+
+                                            <!-- Mini Visual Preview: Transparent (Classic Glass capsules) -->
+                                            <Border Grid.Column="1"
+                                                    Width="148"
+                                                    Height="74"
+                                                    CornerRadius="10"
+                                                    BorderBrush="#30FFFFFF"
+                                                    BorderThickness="1"
+                                                    VerticalAlignment="Center">
+                                                <Border.Background>
+                                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                                        <GradientStop Color="#2B4058" Offset="0.0" />
+                                                        <GradientStop Color="#6E8BA4" Offset="0.52" />
+                                                        <GradientStop Color="#18202B" Offset="1.0" />
+                                                    </LinearGradientBrush>
+                                                </Border.Background>
+                                                <Grid>
+                                                    <!-- Classic light feathered bottom vignette -->
+                                                    <Border Height="30" CornerRadius="0,0,9,9" VerticalAlignment="Bottom">
+                                                        <Border.Background>
+                                                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                                                <GradientStop Color="#00000000" Offset="0.0" />
+                                                                <GradientStop Color="#58000000" Offset="1.0" />
+                                                            </LinearGradientBrush>
+                                                        </Border.Background>
+                                                    </Border>
+
+                                                    <!-- Individual Glass ringed center controls -->
+                                                    <StackPanel Orientation="Horizontal"
+                                                                Spacing="7"
+                                                                HorizontalAlignment="Center"
+                                                                VerticalAlignment="Center"
+                                                                Margin="0,0,0,15">
+                                                        <Border Width="11" Height="11" CornerRadius="5.5" Background="#24FFFFFF" BorderBrush="#48FFFFFF" BorderThickness="1">
+                                                            <FontIcon Glyph="&#xE892;" FontSize="6" Foreground="#D8FFFFFF" />
+                                                        </Border>
+                                                        <Border Width="16" Height="16" CornerRadius="8" Background="#34FFFFFF" BorderBrush="#78FFFFFF" BorderThickness="1">
+                                                            <FontIcon Glyph="&#xE768;" FontSize="7" Foreground="#FFFFFF" />
+                                                        </Border>
+                                                        <Border Width="11" Height="11" CornerRadius="5.5" Background="#24FFFFFF" BorderBrush="#48FFFFFF" BorderThickness="1">
+                                                            <FontIcon Glyph="&#xE893;" FontSize="6" Foreground="#D8FFFFFF" />
+                                                        </Border>
+                                                    </StackPanel>
+
+                                                    <!-- Individual Glass bottom pills + seek bar -->
+                                                    <StackPanel VerticalAlignment="Bottom" Margin="8,0,8,6" Spacing="4">
+                                                        <Grid Height="3">
+                                                            <Border Background="#40FFFFFF" CornerRadius="1.5" />
+                                                            <Border Width="62" HorizontalAlignment="Left" Background="#FFFFFF" CornerRadius="1.5" />
+                                                        </Grid>
+                                                        <Grid>
+                                                            <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                                                <Border Width="20" Height="8" CornerRadius="4" Background="#28FFFFFF" BorderBrush="#55FFFFFF" BorderThickness="1" />
+                                                                <Border Width="14" Height="8" CornerRadius="4" Background="#28FFFFFF" BorderBrush="#55FFFFFF" BorderThickness="1" />
+                                                            </StackPanel>
+                                                            <StackPanel Orientation="Horizontal" Spacing="4" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                                <Border Width="8" Height="8" CornerRadius="4" Background="#24FFFFFF" BorderBrush="#55FFFFFF" BorderThickness="1" />
+                                                                <Border Width="8" Height="8" CornerRadius="4" Background="#24FFFFFF" BorderBrush="#55FFFFFF" BorderThickness="1" />
+                                                            </StackPanel>
+                                                        </Grid>
+                                                    </StackPanel>
+                                                </Grid>
+                                            </Border>
+                                        </Grid>
+                                    </RadioButton>
+                                </Border>
+
+                                <!-- Option 2: Tinted (Default) -->
                                 <Border Background="{ThemeResource AppGlassFillBrush}"
                                         BorderBrush="{ThemeResource AppBorderBrush}"
                                         BorderThickness="1"
@@ -1045,98 +1142,74 @@
                                     </RadioButton>
                                 </Border>
 
-                                <!-- Option 2: Liquid Glass -->
-                                <Border Background="{ThemeResource AppGlassFillBrush}"
-                                        BorderBrush="{ThemeResource AppBorderBrush}"
-                                        BorderThickness="1"
-                                        CornerRadius="16"
-                                        Padding="16,14">
-                                    <RadioButton x:Name="TransparentHudRadioButton"
-                                                 GroupName="PlayerHudAppearanceGroup"
-                                                 IsChecked="{x:Bind ViewModel.IsTransparentHudSelected, Mode=TwoWay}"
-                                                 HorizontalAlignment="Stretch"
-                                                 HorizontalContentAlignment="Stretch"
-                                                 Foreground="{ThemeResource AppTextPrimaryBrush}"
-                                                 AutomationProperties.Name="Liquid Glass">
-                                        <Grid ColumnDefinitions="*,Auto" Margin="6,0,0,0">
-                                            <StackPanel Grid.Column="0" Spacing="4" VerticalAlignment="Center" Margin="0,0,20,0">
-                                                <TextBlock Text="Liquid Glass"
-                                                           FontSize="14"
-                                                           FontWeight="SemiBold"
-                                                           Foreground="{ThemeResource AppTextPrimaryBrush}" />
-                                                <TextBlock Text="Classic River translucent Liquid Glass capsules and ringed circular controls suspended cleanly over the video frame."
-                                                           FontSize="12"
-                                                           Foreground="{ThemeResource AppTextSecondaryBrush}"
-                                                           TextWrapping="Wrap"
-                                                           LineHeight="17" />
-                                            </StackPanel>
-
-                                            <!-- Mini Visual Preview: Transparent (Classic Liquid Glass capsules) -->
-                                            <Border Grid.Column="1"
-                                                    Width="148"
-                                                    Height="74"
-                                                    CornerRadius="10"
-                                                    BorderBrush="#30FFFFFF"
-                                                    BorderThickness="1"
-                                                    VerticalAlignment="Center">
-                                                <Border.Background>
-                                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                                        <GradientStop Color="#2B4058" Offset="0.0" />
-                                                        <GradientStop Color="#6E8BA4" Offset="0.52" />
-                                                        <GradientStop Color="#18202B" Offset="1.0" />
-                                                    </LinearGradientBrush>
-                                                </Border.Background>
-                                                <Grid>
-                                                    <!-- Classic light feathered bottom vignette -->
-                                                    <Border Height="30" CornerRadius="0,0,9,9" VerticalAlignment="Bottom">
-                                                        <Border.Background>
-                                                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                                                <GradientStop Color="#00000000" Offset="0.0" />
-                                                                <GradientStop Color="#58000000" Offset="1.0" />
-                                                            </LinearGradientBrush>
-                                                        </Border.Background>
-                                                    </Border>
-
-                                                    <!-- Individual Liquid Glass ringed center controls -->
-                                                    <StackPanel Orientation="Horizontal"
-                                                                Spacing="7"
-                                                                HorizontalAlignment="Center"
-                                                                VerticalAlignment="Center"
-                                                                Margin="0,0,0,15">
-                                                        <Border Width="11" Height="11" CornerRadius="5.5" Background="#24FFFFFF" BorderBrush="#48FFFFFF" BorderThickness="1">
-                                                            <FontIcon Glyph="&#xE892;" FontSize="6" Foreground="#D8FFFFFF" />
-                                                        </Border>
-                                                        <Border Width="16" Height="16" CornerRadius="8" Background="#34FFFFFF" BorderBrush="#78FFFFFF" BorderThickness="1">
-                                                            <FontIcon Glyph="&#xE768;" FontSize="7" Foreground="#FFFFFF" />
-                                                        </Border>
-                                                        <Border Width="11" Height="11" CornerRadius="5.5" Background="#24FFFFFF" BorderBrush="#48FFFFFF" BorderThickness="1">
-                                                            <FontIcon Glyph="&#xE893;" FontSize="6" Foreground="#D8FFFFFF" />
-                                                        </Border>
-                                                    </StackPanel>
-
-                                                    <!-- Individual Liquid Glass bottom pills + seek bar -->
-                                                    <StackPanel VerticalAlignment="Bottom" Margin="8,0,8,6" Spacing="4">
-                                                        <Grid Height="3">
-                                                            <Border Background="#40FFFFFF" CornerRadius="1.5" />
-                                                            <Border Width="62" HorizontalAlignment="Left" Background="#FFFFFF" CornerRadius="1.5" />
-                                                        </Grid>
-                                                        <Grid>
-                                                            <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                                                                <Border Width="20" Height="8" CornerRadius="4" Background="#28FFFFFF" BorderBrush="#55FFFFFF" BorderThickness="1" />
-                                                                <Border Width="14" Height="8" CornerRadius="4" Background="#28FFFFFF" BorderBrush="#55FFFFFF" BorderThickness="1" />
-                                                            </StackPanel>
-                                                            <StackPanel Orientation="Horizontal" Spacing="4" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                                                <Border Width="8" Height="8" CornerRadius="4" Background="#24FFFFFF" BorderBrush="#55FFFFFF" BorderThickness="1" />
-                                                                <Border Width="8" Height="8" CornerRadius="4" Background="#24FFFFFF" BorderBrush="#55FFFFFF" BorderThickness="1" />
-                                                            </StackPanel>
-                                                        </Grid>
-                                                    </StackPanel>
-                                                </Grid>
-                                            </Border>
-                                        </Grid>
-                                    </RadioButton>
-                                </Border>
                             </StackPanel>
+
+                            <!-- Option 3: Native compositor Blur -->
+                            <Border Background="{ThemeResource AppGlassFillBrush}"
+                                    BorderBrush="{ThemeResource AppBorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="16"
+                                    Padding="16,14">
+                                <RadioButton x:Name="BlurHudRadioButton"
+                                             GroupName="PlayerHudAppearanceGroup"
+                                             IsChecked="{x:Bind ViewModel.IsBlurHudSelected, Mode=TwoWay}"
+                                             HorizontalAlignment="Stretch"
+                                             HorizontalContentAlignment="Stretch"
+                                             Foreground="{ThemeResource AppTextPrimaryBrush}"
+                                             AutomationProperties.Name="Blur">
+                                    <Grid ColumnDefinitions="*,Auto" Margin="6,0,0,0">
+                                        <StackPanel Grid.Column="0" Spacing="4" VerticalAlignment="Center" Margin="0,0,20,0">
+                                            <TextBlock Text="Blur"
+                                                       FontSize="14"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{ThemeResource AppTextPrimaryBrush}" />
+                                            <TextBlock Text="Native Gaussian compositor blur with a dark tint. If the video surface is outside backdrop capture, River falls back to a tinted surface."
+                                                       FontSize="12"
+                                                       Foreground="{ThemeResource AppTextSecondaryBrush}"
+                                                       TextWrapping="Wrap"
+                                                       LineHeight="17" />
+                                        </StackPanel>
+
+                                        <!-- This preview uses the same native backdrop brush as playback surfaces. -->
+                                        <Border Grid.Column="1"
+                                                Width="148"
+                                                Height="74"
+                                                CornerRadius="10"
+                                                BorderBrush="#60FFFFFF"
+                                                BorderThickness="1"
+                                                VerticalAlignment="Center">
+                                            <Border.Background>
+                                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                                    <GradientStop Color="#2B4058" Offset="0.0" />
+                                                    <GradientStop Color="#6E8BA4" Offset="0.52" />
+                                                    <GradientStop Color="#18202B" Offset="1.0" />
+                                                </LinearGradientBrush>
+                                            </Border.Background>
+                                            <Grid>
+                                                <Border Background="{StaticResource HudBackdropBlurBrush}"
+                                                        CornerRadius="9" />
+                                                <StackPanel Orientation="Horizontal"
+                                                            Spacing="7"
+                                                            HorizontalAlignment="Center"
+                                                            VerticalAlignment="Center">
+                                                    <Border Width="11" Height="11" CornerRadius="5.5"
+                                                            Background="#58FFFFFF" BorderBrush="#75FFFFFF" BorderThickness="1">
+                                                        <FontIcon Glyph="&#xE892;" FontSize="6" Foreground="#FFFFFF" />
+                                                    </Border>
+                                                    <Border Width="16" Height="16" CornerRadius="8"
+                                                            Background="#68FFFFFF" BorderBrush="#A0FFFFFF" BorderThickness="1">
+                                                        <FontIcon Glyph="&#xE768;" FontSize="7" Foreground="#FFFFFF" />
+                                                    </Border>
+                                                    <Border Width="11" Height="11" CornerRadius="5.5"
+                                                            Background="#58FFFFFF" BorderBrush="#75FFFFFF" BorderThickness="1">
+                                                        <FontIcon Glyph="&#xE893;" FontSize="6" Foreground="#FFFFFF" />
+                                                    </Border>
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                    </Grid>
+                                </RadioButton>
+                            </Border>
 
                             <Border Background="{ThemeResource AppSurfaceSubtleBrush}"
                                     BorderBrush="{ThemeResource AppBorderSubtleBrush}"

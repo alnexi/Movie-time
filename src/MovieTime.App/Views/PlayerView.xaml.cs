@@ -7,6 +7,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using MovieTime.App.Common;
@@ -60,6 +61,10 @@ public sealed partial class PlayerView : UserControl
     public PlayerView()
     {
         this.InitializeComponent();
+        if (this.Resources["HudBackdropBlurBrush"] is HudBackdropBlurBrush blurBrush)
+        {
+            blurBrush.Compositor = ElementCompositionPreview.GetElementVisual(PlayerRootGrid).Compositor;
+        }
 
         _subtitleMenuCloseTimer = new DispatcherTimer
         {
@@ -460,8 +465,7 @@ public sealed partial class PlayerView : UserControl
     }
 
     /// <summary>
-    /// Matches the audio and subtitle menu surfaces to the active HUD appearance, so they read as an
-    /// extension of the HUD instead of a separate dialog. No third style is introduced.
+    /// Matches track-menu surfaces and their action buttons to the active HUD appearance.
     /// </summary>
     private void ApplyTrackMenuAppearance(Border? panel)
     {
@@ -470,13 +474,48 @@ public sealed partial class PlayerView : UserControl
             return;
         }
 
-        bool isTransparent = ViewModel?.HudAppearance == PlayerHudAppearance.Transparent;
-        panel.Background = isTransparent
+        var appearance = ViewModel?.HudAppearance ?? PlayerHudAppearanceHelper.Default;
+        panel.Background = appearance == PlayerHudAppearance.Transparent
             ? this.Resources["LiquidGlassFlyoutSurfaceBrush"] as Brush
-            : this.Resources["HudTintedPillBrush"] as Brush;
-        panel.BorderBrush = isTransparent
-            ? this.Resources["LiquidGlassBorderBrush"] as Brush
-            : this.Resources["HudTintedPillBorderBrush"] as Brush;
+            : GetHudSurfaceBrush(appearance);
+        panel.BorderBrush = GetHudBorderBrush(appearance);
+        ApplyTrackMenuSurfaceButtons(panel, appearance);
+    }
+
+    private Brush? GetHudSurfaceBrush(PlayerHudAppearance appearance) => appearance switch
+    {
+        PlayerHudAppearance.Transparent => this.Resources["LiquidGlassSurfaceBrush"] as Brush,
+        PlayerHudAppearance.Blur => this.Resources["HudBackdropBlurBrush"] as Brush,
+        _ => this.Resources["HudTintedPillBrush"] as Brush
+    };
+
+    private Brush? GetHudBorderBrush(PlayerHudAppearance appearance) => appearance switch
+    {
+        PlayerHudAppearance.Transparent => this.Resources["LiquidGlassBorderBrush"] as Brush,
+        PlayerHudAppearance.Blur => this.Resources["HudBlurBorderBrush"] as Brush,
+        _ => this.Resources["HudTintedPillBorderBrush"] as Brush
+    };
+
+    private void ApplyTrackMenuSurfaceButtons(DependencyObject root, PlayerHudAppearance appearance)
+    {
+        var buttonSurface = appearance == PlayerHudAppearance.Blur
+            ? GetHudSurfaceBrush(appearance)
+            : this.Resources["LiquidGlassSurfaceBrush"] as Brush;
+        var buttonBorder = appearance == PlayerHudAppearance.Blur
+            ? GetHudBorderBrush(appearance)
+            : this.Resources["LiquidGlassBorderBrush"] as Brush;
+
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is Button button && string.Equals(button.Tag as string, "HudSurface", StringComparison.Ordinal))
+            {
+                button.Background = buttonSurface;
+                button.BorderBrush = buttonBorder;
+            }
+
+            ApplyTrackMenuSurfaceButtons(child, appearance);
+        }
     }
 
     private void SyncTransientOverlays(PlayerViewModel? vm)
@@ -657,13 +696,9 @@ public sealed partial class PlayerView : UserControl
             return;
         }
 
-        bool isTransparent = ViewModel?.HudAppearance == PlayerHudAppearance.Transparent;
-        HudFeedbackIndicator.Background = isTransparent
-            ? this.Resources["LiquidGlassSurfaceBrush"] as Brush
-            : this.Resources["HudTintedPillBrush"] as Brush;
-        HudFeedbackIndicator.BorderBrush = isTransparent
-            ? this.Resources["LiquidGlassBorderBrush"] as Brush
-            : this.Resources["HudTintedPillBorderBrush"] as Brush;
+        var appearance = ViewModel?.HudAppearance ?? PlayerHudAppearanceHelper.Default;
+        HudFeedbackIndicator.Background = GetHudSurfaceBrush(appearance);
+        HudFeedbackIndicator.BorderBrush = GetHudBorderBrush(appearance);
     }
 
     private void ApplyHudAppearance(PlayerHudAppearance appearance)
@@ -673,12 +708,14 @@ public sealed partial class PlayerView : UserControl
             return;
         }
 
-        bool isTransparent = PlayerHudAppearanceHelper.Sanitize(appearance) == PlayerHudAppearance.Transparent;
+        appearance = PlayerHudAppearanceHelper.Sanitize(appearance);
+        bool isGlass = appearance == PlayerHudAppearance.Transparent;
+        bool isBlur = appearance == PlayerHudAppearance.Blur;
         var transparentBrush = this.Resources["HudTransparentBrush"] as Brush ?? new SolidColorBrush(Color.FromArgb(0, 0, 0, 0));
 
-        if (isTransparent)
+        if (isGlass)
         {
-            // Transparent mode restores River's exact original Liquid Glass HUD surfaces and vignettes.
+            // Preserve River's original Glass surfaces and vignette values exactly.
             var origSurface = this.Resources["LiquidGlassSurfaceBrush"] as Brush;
             var origBorder = this.Resources["LiquidGlassBorderBrush"] as Brush;
             var borderOne = new Thickness(1);
@@ -710,9 +747,42 @@ public sealed partial class PlayerView : UserControl
             BottomScrimStop2.Color = Color.FromArgb(0x85, 0x03, 0x03, 0x06);
             BottomScrimStop3.Color = Color.FromArgb(0xE6, 0x02, 0x02, 0x04);
         }
+        else if (isBlur)
+        {
+            var blurSurface = this.Resources["HudBackdropBlurBrush"] as Brush;
+            var blurBorder = this.Resources["HudBlurBorderBrush"] as Brush;
+            var borderOne = new Thickness(1);
+
+            foreach (var surface in new[]
+            {
+                VolumeControlBorder, SpeedControlBorder,
+                InfoButtonBorder, InSightButtonBorder, ContinueWatchingButtonBorder, HudAppearanceButtonBorder,
+                PreviousPlaylistBorder, SeekBackwardBorder, SeekForwardBorder, NextPlaylistBorder,
+                SubtitleButtonBorder, AudioButtonBorder, FullscreenButtonBorder, NextEpisodeBorder
+            })
+            {
+                if (surface == null) continue;
+                surface.Background = blurSurface;
+                surface.BorderBrush = blurBorder;
+                surface.BorderThickness = borderOne;
+            }
+
+            PlayPauseSurfaceBorder.Background = blurSurface;
+            PlayPauseSurfaceBorder.BorderBrush = blurBorder;
+            PlayPauseSurfaceBorder.BorderThickness = new Thickness(1.5);
+            if (PlayPauseChromaticRim != null)
+            {
+                PlayPauseChromaticRim.Visibility = Visibility.Collapsed;
+            }
+
+            TopScrimStop0.Color = Color.FromArgb(0xB0, 0x02, 0x02, 0x04);
+            BottomScrimStop1.Color = Color.FromArgb(0x20, 0x04, 0x04, 0x08);
+            BottomScrimStop2.Color = Color.FromArgb(0x85, 0x03, 0x03, 0x06);
+            BottomScrimStop3.Color = Color.FromArgb(0xE6, 0x02, 0x02, 0x04);
+        }
         else
         {
-            // Tinted mode keeps the exact same HUD layout with minimal unringed icons and subtle dark tint.
+            // Tinted mode keeps the exact same layout with minimal unringed icons and subtle dark tint.
             var pillTint = this.Resources["HudTintedPillBrush"] as Brush;
             var pillBorder = this.Resources["HudTintedPillBorderBrush"] as Brush;
             var iconTint = this.Resources["HudTintedIconCircleBrush"] as Brush;
@@ -758,18 +828,31 @@ public sealed partial class PlayerView : UserControl
             BottomScrimStop3.Color = Color.FromArgb(0xEB, 0x02, 0x02, 0x05);
         }
 
-        // Minimal Tinted and Liquid Glass layouts share one continuous capsule surface.
         if (MinimalHudCapsuleBorder != null)
         {
-            MinimalHudCapsuleBorder.Background = isTransparent
-                ? this.Resources["LiquidGlassSurfaceBrush"] as Brush
-                : this.Resources["HudTintedPillBrush"] as Brush;
-            MinimalHudCapsuleBorder.BorderBrush = isTransparent
-                ? this.Resources["LiquidGlassBorderBrush"] as Brush
-                : this.Resources["HudTintedPillBorderBrush"] as Brush;
+            MinimalHudCapsuleBorder.Background = GetHudSurfaceBrush(appearance);
+            MinimalHudCapsuleBorder.BorderBrush = GetHudBorderBrush(appearance);
         }
 
-        // Track menus and keyboard feedback follow the same active appearance.
+        if (TimelineBlurSurface != null)
+        {
+            TimelineBlurSurface.Visibility = isBlur ? Visibility.Visible : Visibility.Collapsed;
+        }
+        if (MinimalTimelineBlurSurface != null)
+        {
+            MinimalTimelineBlurSurface.Visibility = isBlur ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        if (InfoPanel != null)
+        {
+            InfoPanel.Background = isBlur
+                ? GetHudSurfaceBrush(appearance)
+                : this.Resources["LiquidGlassFlyoutSurfaceBrush"] as Brush;
+            InfoPanel.BorderBrush = isBlur
+                ? GetHudBorderBrush(appearance)
+                : this.Resources["LiquidGlassBorderBrush"] as Brush;
+        }
+
         ApplyTrackMenuAppearance(AudioMenuPanel);
         ApplyTrackMenuAppearance(SubtitleMenuPanel);
         ApplyFeedbackAppearance();
@@ -951,6 +1034,11 @@ public sealed partial class PlayerView : UserControl
     private void OnSetTransparentHudAppearanceClicked(object sender, RoutedEventArgs e)
     {
         ViewModel?.SetHudAppearanceOverride(PlayerHudAppearance.Transparent);
+    }
+
+    private void OnSetBlurHudAppearanceClicked(object sender, RoutedEventArgs e)
+    {
+        ViewModel?.SetHudAppearanceOverride(PlayerHudAppearance.Blur);
     }
 
     private void OnSubtitleSizeSmallClicked(object sender, RoutedEventArgs e)

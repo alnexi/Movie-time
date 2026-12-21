@@ -160,8 +160,10 @@ jobs:
           $exitCode = 0
           try {
             & .\build-installer.ps1 `
-              -ProductVersion '2.1.1' `
-              -SourceCommit $env:VALIDATED_SHA *>&1 |
+              -ProductVersion '2.3.0' `
+              -SourceCommit $env:VALIDATED_SHA `
+              -ArtifactDirectory (Join-Path $env:RUNNER_TEMP 'river-release-assets') `
+              -ArtifactFileName 'River-Setup-x64.exe' *>&1 |
               Tee-Object -FilePath $logPath
             if ($LASTEXITCODE -ne 0) { $exitCode = $LASTEXITCODE }
           } catch {
@@ -220,6 +222,35 @@ jobs:
             throw 'Installer checksum file does not match River-Setup-x64.exe.'
           }
 
+          $releaseAssets = Join-Path $env:RUNNER_TEMP 'river-release-assets'
+          $releaseInstaller = Join-Path $releaseAssets 'River-Setup-x64.exe'
+          $releaseChecksum = "$releaseInstaller.sha256"
+          if (-not (Test-Path -LiteralPath $releaseInstaller -PathType Leaf) -or
+              -not (Test-Path -LiteralPath $releaseChecksum -PathType Leaf)) {
+            throw 'Release artifact copy is missing the installer or checksum.'
+          }
+          $releaseHash = (Get-FileHash -LiteralPath $releaseInstaller -Algorithm SHA256).Hash.ToLowerInvariant()
+          $releaseChecksumContent = (Get-Content -LiteralPath $releaseChecksum -Raw).Trim()
+          if (-not [string]::Equals($releaseChecksumContent, "$releaseHash  River-Setup-x64.exe", [System.StringComparison]::Ordinal)) {
+            throw 'Release artifact checksum does not match the installer copy.'
+          }
+          if ((Get-FileHash -LiteralPath $releaseInstaller -Algorithm SHA256).Hash -ne
+              (Get-FileHash -LiteralPath $installerPath -Algorithm SHA256).Hash) {
+            throw 'Release artifact installer differs from the verified installer output.'
+          }
+
+      - name: Upload verified installer for Stable publication
+        id: upload_stable_installer
+        if: steps.installer_prereq.outcome == 'success' && steps.full_tests.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: river-2.3.0-installer-x64
+          path: |
+            ${{ runner.temp }}\river-release-assets\River-Setup-x64.exe
+            ${{ runner.temp }}\river-release-assets\River-Setup-x64.exe.sha256
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Summarize tests and installer tests
         if: always()
         shell: pwsh
@@ -227,12 +258,13 @@ jobs:
           RESTORE_OUTCOME: ${{ steps.restore.outcome }}
           INSTALLER_OUTCOME: ${{ steps.installer_prereq.outcome }}
           TEST_OUTCOME: ${{ steps.full_tests.outcome }}
+          ARTIFACT_OUTCOME: ${{ steps.upload_stable_installer.outcome }}
         run: |
           $summary = $env:GITHUB_STEP_SUMMARY
           Add-Content -Path $summary -Value '### Full test results'
           Add-Content -Path $summary -Value ''
-          Add-Content -Path $summary -Value "Restore: $env:RESTORE_OUTCOME; installer prerequisites: $env:INSTALLER_OUTCOME; test command: $env:TEST_OUTCOME."
-          Add-Content -Path $summary -Value 'The installer was generated and verified on this ephemeral GitHub-hosted runner, but is not uploaded.'
+          Add-Content -Path $summary -Value "Restore: $env:RESTORE_OUTCOME; installer prerequisites: $env:INSTALLER_OUTCOME; test command: $env:TEST_OUTCOME; release artifact: $env:ARTIFACT_OUTCOME."
+          Add-Content -Path $summary -Value 'The installer and checksum are generated, verified, and retained as a version-specific CI artifact for exact-commit Stable publication.'
           Add-Content -Path $summary -Value ''
           $trxPath = Join-Path $env:GITHUB_WORKSPACE 'tests\MovieTime.Tests\TestResults\tests.trx'
           if (-not (Test-Path $trxPath)) {

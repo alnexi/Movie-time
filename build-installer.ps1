@@ -231,15 +231,15 @@ if (-not [string]::IsNullOrWhiteSpace($ArtifactDirectory)) {
     $artifactItem = Get-Item $artifactPath
     $artifactHash = (Get-FileHash -Path $artifactPath -Algorithm SHA256).Hash
     if ($artifactItem.Length -le 0 -or $artifactHash -ne $sourceHash) {
-        Write-Error 'Validation failed: Beta artifact is empty or its SHA-256 does not match the generated installer.'
+        Write-Error 'Validation failed: Release artifact is empty or its SHA-256 does not match the generated installer.'
         exit 1
     }
 
     $artifactChecksumLine = "$($artifactHash.ToLowerInvariant())  $ArtifactFileName"
     [System.IO.File]::WriteAllText($artifactChecksumPath, "$artifactChecksumLine`n", [System.Text.UTF8Encoding]::new($false))
     $artifactSizeMb = [math]::Round(($artifactItem.Length / 1048576), 2)
-    Write-Host "Beta artifact created: $artifactPath" -ForegroundColor Green
-    Write-Host "Beta artifact SHA-256: $artifactHash" -ForegroundColor Green
+    Write-Host "Release artifact created: $artifactPath" -ForegroundColor Green
+    Write-Host "Release artifact SHA-256: $artifactHash" -ForegroundColor Green
 }
 
 $sw.Stop()
@@ -256,10 +256,10 @@ Write-Host "Checksum Asset: $finalChecksumPath" -ForegroundColor White
 Write-Host "File Size:      $destSizeMb MB" -ForegroundColor White
 Write-Host "SHA-256:        $destHash" -ForegroundColor White
 if ($artifactPath) {
-    Write-Host "Beta Artifact:  $artifactPath" -ForegroundColor White
-    Write-Host "Beta Checksum:  $artifactChecksumPath" -ForegroundColor White
-    Write-Host "Beta File Size: $artifactSizeMb MB" -ForegroundColor White
-    Write-Host "Beta SHA-256:   $artifactHash" -ForegroundColor White
+    Write-Host "Release Artifact:  $artifactPath" -ForegroundColor White
+    Write-Host "Release Checksum:  $artifactChecksumPath" -ForegroundColor White
+    Write-Host "Release File Size: $artifactSizeMb MB" -ForegroundColor White
+    Write-Host "Release SHA-256:   $artifactHash" -ForegroundColor White
 }
 Write-Host "Build Time:     $elapsedSec seconds" -ForegroundColor White
 Write-Host '======================================================================' -ForegroundColor Green

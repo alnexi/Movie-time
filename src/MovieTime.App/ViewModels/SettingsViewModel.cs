@@ -85,7 +85,9 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
             if (SetProperty(ref _playerHudAppearance, sanitized))
             {
                 OnPropertyChanged(nameof(IsTintedHudSelected));
+                OnPropertyChanged(nameof(IsGlassHudSelected));
                 OnPropertyChanged(nameof(IsTransparentHudSelected));
+                OnPropertyChanged(nameof(IsBlurHudSelected));
                 OnPropertyChanged(nameof(ActiveHudAppearanceDisplayName));
             }
         }
@@ -103,7 +105,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         }
     }
 
-    public bool IsTransparentHudSelected
+    public bool IsGlassHudSelected
     {
         get => _playerHudAppearance == PlayerHudAppearance.Transparent;
         set
@@ -115,12 +117,36 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         }
     }
 
-    public string ActiveHudAppearanceDisplayName => _playerHudAppearance == PlayerHudAppearance.Transparent
-        ? "Liquid Glass"
-        : "Tinted";
+    // Retained as an alias for the existing Transparent enum value and internal callers.
+    public bool IsTransparentHudSelected
+    {
+        get => IsGlassHudSelected;
+        set => IsGlassHudSelected = value;
+    }
+
+    public bool IsBlurHudSelected
+    {
+        get => _playerHudAppearance == PlayerHudAppearance.Blur;
+        set
+        {
+            if (value && _playerHudAppearance != PlayerHudAppearance.Blur)
+            {
+                _ = SetPlayerHudAppearanceAsync(PlayerHudAppearance.Blur);
+            }
+        }
+    }
+
+    public string ActiveHudAppearanceDisplayName => _playerHudAppearance switch
+    {
+        PlayerHudAppearance.Transparent => "Glass",
+        PlayerHudAppearance.Blur => "Blur",
+        _ => "Tinted"
+    };
 
     public ICommand SetTintedHudCommand { get; }
     public ICommand SetTransparentHudCommand { get; }
+    public ICommand SetGlassHudCommand { get; }
+    public ICommand SetBlurHudCommand { get; }
 
     /// <summary>
     /// Layout style for the player HUD, persisted independently from <see cref="PlayerHudAppearance"/>.
@@ -772,6 +798,8 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         SetNightThemeCommand = new RelayCommand(() => _themeManager?.SetThemeValue(1.0));
         SetTintedHudCommand = new RelayCommand(() => _ = SetPlayerHudAppearanceAsync(PlayerHudAppearance.Tinted));
         SetTransparentHudCommand = new RelayCommand(() => _ = SetPlayerHudAppearanceAsync(PlayerHudAppearance.Transparent));
+        SetGlassHudCommand = SetTransparentHudCommand;
+        SetBlurHudCommand = new RelayCommand(() => _ = SetPlayerHudAppearanceAsync(PlayerHudAppearance.Blur));
         SetClassicHudStyleCommand = new RelayCommand(() => _ = SetPlayerHudStyleAsync(PlayerHudStyle.Classic));
         SetMinimalHudStyleCommand = new RelayCommand(() => _ = SetPlayerHudStyleAsync(PlayerHudStyle.Minimal));
 
