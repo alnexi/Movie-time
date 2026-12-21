@@ -729,7 +729,7 @@ public sealed class PlayerHudStyleTests : IDisposable
         int appearanceEnd = codeBehind.IndexOf("private void UpdateMinimalHudVisibility", appearanceStart, StringComparison.Ordinal);
         Assert.True(appearanceEnd > appearanceStart, "HUD appearance application must remain bounded.");
         var appearance = codeBehind.Substring(appearanceStart, appearanceEnd - appearanceStart);
-        Assert.Equal(2, CountOccurrences(appearance, "NextEpisodeBorder"));
+        Assert.Equal(3, CountOccurrences(appearance, "NextEpisodeBorder"));
     }
 
     [Fact]
@@ -852,6 +852,7 @@ public sealed class PlayerHudStyleTests : IDisposable
         Assert.Equal(2, verifiedAppearanceMenus);
 
         var brushSource = File.ReadAllText(FindRepositoryFile("src/MovieTime.App/Views/HudBackdropBlurBrush.cs"));
+        brushSource = brushSource.Replace("\r\n", "\n", StringComparison.Ordinal);
         Assert.Contains("XamlCompositionBrushBase", brushSource);
         Assert.Contains("GaussianBlurEffect", brushSource);
         Assert.Contains("CreateBackdropBrush", brushSource);

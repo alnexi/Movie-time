@@ -209,6 +209,7 @@ public sealed class PlayerHudAppearanceTests : IDisposable
         Assert.True(settingsVm.IsGlassHudSelected);
         Assert.Equal("Glass", settingsVm.ActiveHudAppearanceDisplayName);
 
+        await service.UpdatePlayerHudAppearanceAsync(PlayerHudAppearance.Blur);
         await service.UpdatePlayerHudAppearanceAsync(PlayerHudAppearance.Transparent);
         var savedJson = await File.ReadAllTextAsync(configPath);
         Assert.Contains("\"PlayerHudAppearance\": \"Transparent\"", savedJson);
