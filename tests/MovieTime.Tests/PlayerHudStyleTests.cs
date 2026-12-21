@@ -270,9 +270,11 @@ public sealed class PlayerHudStyleTests : IDisposable
     [Theory]
     [InlineData(PlayerHudStyle.Classic, PlayerHudAppearance.Tinted)]
     [InlineData(PlayerHudStyle.Classic, PlayerHudAppearance.Transparent)]
+    [InlineData(PlayerHudStyle.Classic, PlayerHudAppearance.Blur)]
     [InlineData(PlayerHudStyle.Minimal, PlayerHudAppearance.Tinted)]
     [InlineData(PlayerHudStyle.Minimal, PlayerHudAppearance.Transparent)]
-    public async Task HudStyleAndHudAppearance_AreIndependentInAllFourCombinations(
+    [InlineData(PlayerHudStyle.Minimal, PlayerHudAppearance.Blur)]
+    public async Task HudStyleAndHudAppearance_AreIndependentInAllSixCombinations(
         PlayerHudStyle style,
         PlayerHudAppearance appearance)
     {
@@ -286,7 +288,8 @@ public sealed class PlayerHudStyleTests : IDisposable
         Assert.Equal(style, settingsVm.PlayerHudStyle);
         Assert.Equal(appearance, settingsVm.PlayerHudAppearance);
         Assert.Equal(style == PlayerHudStyle.Minimal, settingsVm.IsMinimalHudStyleSelected);
-        Assert.Equal(appearance == PlayerHudAppearance.Transparent, settingsVm.IsTransparentHudSelected);
+        Assert.Equal(appearance == PlayerHudAppearance.Transparent, settingsVm.IsGlassHudSelected);
+        Assert.Equal(appearance == PlayerHudAppearance.Blur, settingsVm.IsBlurHudSelected);
 
         // Both selections survive a restart independently.
         var restartedService = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
@@ -301,7 +304,8 @@ public sealed class PlayerHudStyleTests : IDisposable
         Assert.Equal(style, playerVm.HudStyle);
         Assert.Equal(appearance, playerVm.HudAppearance);
         Assert.Equal(style == PlayerHudStyle.Minimal, playerVm.IsMinimalHudStyle);
-        Assert.Equal(appearance == PlayerHudAppearance.Transparent, playerVm.IsTransparentHud);
+        Assert.Equal(appearance == PlayerHudAppearance.Transparent, playerVm.IsGlassHud);
+        Assert.Equal(appearance == PlayerHudAppearance.Blur, playerVm.IsBlurHud);
     }
 
     [Fact]
@@ -790,6 +794,79 @@ public sealed class PlayerHudStyleTests : IDisposable
         Assert.Contains("HudTintedPillBrush", codeBehind);
         Assert.Contains("HudTintedPillBorderBrush", codeBehind);
         Assert.Contains("UpdateTrackMenuAnimation", codeBehind);
+    }
+
+    [Fact]
+    public void MainPlaybackHudSurfacesAreNotTaggedAsTrackMenuSurfaceButtons()
+    {
+        var playerXaml = File.ReadAllText(FindRepositoryFile("src/MovieTime.App/Views/PlayerView.xaml"));
+        foreach (var name in new[] { "PlayPauseSurfaceBorder", "VolumeControlBorder", "SpeedControlBorder" })
+        {
+            int elementStart = playerXaml.IndexOf($"<Border x:Name=\"{name}\"", StringComparison.Ordinal);
+            Assert.True(elementStart >= 0, $"The {name} playback surface must exist.");
+            int openingTagEnd = playerXaml.IndexOf('>', elementStart);
+            Assert.True(openingTagEnd > elementStart, $"The {name} opening tag must be complete.");
+            Assert.DoesNotContain("Tag=\"HudSurface\"", playerXaml.Substring(elementStart, openingTagEnd - elementStart));
+        }
+    }
+
+    [Fact]
+    public void HudAppearanceSelectorOffersGlassTintedAndBlurWithNativeBackdropBlur()
+    {
+        var settingsXaml = File.ReadAllText(FindRepositoryFile("src/MovieTime.App/Views/SettingsView.xaml"));
+        Assert.Equal(3, CountOccurrences(settingsXaml, "GroupName=\"PlayerHudAppearanceGroup\""));
+        Assert.Contains("AutomationProperties.Name=\"Glass\"", settingsXaml);
+        Assert.Contains("AutomationProperties.Name=\"Tinted\"", settingsXaml);
+        Assert.Contains("AutomationProperties.Name=\"Blur\"", settingsXaml);
+        Assert.DoesNotContain("AutomationProperties.Name=\"Liquid Glass\"", settingsXaml);
+        int glassOptionIndex = settingsXaml.IndexOf("x:Name=\"TransparentHudRadioButton\"", StringComparison.Ordinal);
+        int tintedOptionIndex = settingsXaml.IndexOf("x:Name=\"TintedHudRadioButton\"", StringComparison.Ordinal);
+        int blurOptionIndex = settingsXaml.IndexOf("x:Name=\"BlurHudRadioButton\"", StringComparison.Ordinal);
+        Assert.True(glassOptionIndex >= 0 && glassOptionIndex < tintedOptionIndex && tintedOptionIndex < blurOptionIndex);
+
+        var playerXaml = File.ReadAllText(FindRepositoryFile("src/MovieTime.App/Views/PlayerView.xaml"));
+        Assert.Equal(2, CountOccurrences(playerXaml, "MenuFlyoutItem Text=\"Glass\""));
+        Assert.Equal(2, CountOccurrences(playerXaml, "MenuFlyoutItem Text=\"Tinted\""));
+        Assert.Equal(2, CountOccurrences(playerXaml, "MenuFlyoutItem Text=\"Blur\""));
+
+        int menuSearchIndex = 0;
+        int verifiedAppearanceMenus = 0;
+        while ((menuSearchIndex = playerXaml.IndexOf("<MenuFlyout>", menuSearchIndex, StringComparison.Ordinal)) >= 0)
+        {
+            int menuEnd = playerXaml.IndexOf("</MenuFlyout>", menuSearchIndex, StringComparison.Ordinal);
+            Assert.True(menuEnd > menuSearchIndex, "Every player appearance menu must be complete.");
+            var menu = playerXaml.Substring(menuSearchIndex, menuEnd - menuSearchIndex);
+            if (menu.Contains("OnSetBlurHudAppearanceClicked", StringComparison.Ordinal))
+            {
+                int glassIndex = menu.IndexOf("Text=\"Glass\"", StringComparison.Ordinal);
+                int tintedIndex = menu.IndexOf("Text=\"Tinted\"", StringComparison.Ordinal);
+                int blurIndex = menu.IndexOf("Text=\"Blur\"", StringComparison.Ordinal);
+                Assert.True(glassIndex >= 0 && glassIndex < tintedIndex && tintedIndex < blurIndex,
+                    "Per-window appearance choices must be ordered Glass, Tinted, Blur.");
+                verifiedAppearanceMenus++;
+            }
+
+            menuSearchIndex = menuEnd + "</MenuFlyout>".Length;
+        }
+
+        Assert.Equal(2, verifiedAppearanceMenus);
+
+        var brushSource = File.ReadAllText(FindRepositoryFile("src/MovieTime.App/Views/HudBackdropBlurBrush.cs"));
+        Assert.Contains("XamlCompositionBrushBase", brushSource);
+        Assert.Contains("GaussianBlurEffect", brushSource);
+        Assert.Contains("CreateBackdropBrush", brushSource);
+        Assert.Contains("OnDisconnected()", brushSource);
+        Assert.Contains("ReleaseCompositionResources", brushSource);
+        Assert.Contains("CreateColorBrush(FallbackColor)", brushSource);
+        Assert.Contains("ReleaseCompositionResources();\n                CreateCompositionBrush();", brushSource);
+
+        var codeBehind = File.ReadAllText(FindRepositoryFile("src/MovieTime.App/Views/PlayerView.xaml.cs"));
+        Assert.Contains("TimelineBlurSurface.Visibility", codeBehind);
+        Assert.Contains("MinimalTimelineBlurSurface.Visibility", codeBehind);
+        Assert.Contains("InfoPanel.Background", codeBehind);
+        Assert.Contains("InfoPanel.Background = isBlur", codeBehind);
+        Assert.Contains("ApplyTrackMenuSurfaceButtons", codeBehind);
+        Assert.Contains("var buttonSurface = appearance == PlayerHudAppearance.Blur", codeBehind);
     }
 
     [Fact]

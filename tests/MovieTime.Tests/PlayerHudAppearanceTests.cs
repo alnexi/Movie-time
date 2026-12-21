@@ -145,7 +145,7 @@ public sealed class PlayerHudAppearanceTests : IDisposable
             Assert.Equal(PlayerHudAppearance.Transparent, settingsVm.PlayerHudAppearance);
             Assert.True(settingsVm.IsTransparentHudSelected);
             Assert.False(settingsVm.IsTintedHudSelected);
-            Assert.Equal("Liquid Glass", settingsVm.ActiveHudAppearanceDisplayName);
+            Assert.Equal("Glass", settingsVm.ActiveHudAppearanceDisplayName);
 
             // Simulate WinUI radio uncheck setting false on the inactive/active option cleanly
             settingsVm.IsTransparentHudSelected = false;
@@ -169,6 +169,50 @@ public sealed class PlayerHudAppearanceTests : IDisposable
         var thirdService = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
         var restoredSecond = await thirdService.LoadSettingsAsync();
         Assert.Equal(PlayerHudAppearance.Tinted, restoredSecond.PlayerHudAppearance);
+    }
+
+    [Fact]
+    public async Task BlurAppearance_PersistsAcrossRestartsAndUpdatesSettingsSelection()
+    {
+        var settingsService = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
+        await settingsService.LoadSettingsAsync();
+
+        using (var settingsVm = CreateSettingsViewModel(settingsService))
+        {
+            await settingsVm.SetPlayerHudAppearanceAsync(PlayerHudAppearance.Blur);
+            Assert.True(settingsVm.IsBlurHudSelected);
+            Assert.Equal("Blur", settingsVm.ActiveHudAppearanceDisplayName);
+        }
+
+        var restartedService = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
+        var restored = await restartedService.LoadSettingsAsync();
+        Assert.Equal(PlayerHudAppearance.Blur, restored.PlayerHudAppearance);
+
+        using var restoredSettingsVm = CreateSettingsViewModel(restartedService);
+        Assert.True(restoredSettingsVm.IsBlurHudSelected);
+        Assert.False(restoredSettingsVm.IsGlassHudSelected);
+    }
+
+    [Fact]
+    public async Task LegacyTransparentSettingRemainsGlassAndKeepsItsSerializedValue()
+    {
+        _storagePathService.EnsureDirectoriesCreated();
+        var configPath = Path.Combine(_storagePathService.ConfigDirectory, "theme_settings.json");
+        await File.WriteAllTextAsync(configPath, "{\"PlayerHudAppearance\":\"Transparent\"}");
+
+        var service = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
+        var loaded = await service.LoadSettingsAsync();
+        Assert.Equal(PlayerHudAppearance.Transparent, loaded.PlayerHudAppearance);
+        Assert.Equal(PlayerHudAppearance.Transparent, PlayerHudAppearanceHelper.ParseOrDefault("Glass"));
+
+        using var settingsVm = CreateSettingsViewModel(service);
+        Assert.True(settingsVm.IsGlassHudSelected);
+        Assert.Equal("Glass", settingsVm.ActiveHudAppearanceDisplayName);
+
+        await service.UpdatePlayerHudAppearanceAsync(PlayerHudAppearance.Transparent);
+        var savedJson = await File.ReadAllTextAsync(configPath);
+        Assert.Contains("\"PlayerHudAppearance\": \"Transparent\"", savedJson);
+        Assert.Equal(2, (int)PlayerHudAppearance.Blur);
     }
 
     [Theory]
@@ -231,6 +275,11 @@ public sealed class PlayerHudAppearanceTests : IDisposable
         Assert.True(playerVm.IsTransparentHud);
         Assert.False(playerVm.IsTintedHud);
 
+        await settingsVm.SetPlayerHudAppearanceAsync(PlayerHudAppearance.Blur);
+        dispatcher.Flush();
+        Assert.Equal(PlayerHudAppearance.Blur, playerVm.HudAppearance);
+        Assert.True(playerVm.IsBlurHud);
+
         // Switch back to Tinted while playback remains active
         await settingsVm.SetPlayerHudAppearanceAsync(PlayerHudAppearance.Tinted);
         dispatcher.Flush();
@@ -256,14 +305,15 @@ public sealed class PlayerHudAppearanceTests : IDisposable
         Assert.True(secondaryPlayerVm.CanOverrideHudAppearance);
         Assert.False(secondaryPlayerVm.IsHudAppearanceOverridden);
 
-        secondaryPlayerVm.SetHudAppearanceOverride(PlayerHudAppearance.Tinted);
+        secondaryPlayerVm.SetHudAppearanceOverride(PlayerHudAppearance.Blur);
         Assert.True(secondaryPlayerVm.IsHudAppearanceOverridden);
 
         await settingsService.UpdatePlayerHudAppearanceAsync(PlayerHudAppearance.Transparent);
         dispatcher.Flush();
 
         Assert.Equal(PlayerHudAppearance.Transparent, mainPlayerVm.HudAppearance);
-        Assert.Equal(PlayerHudAppearance.Tinted, secondaryPlayerVm.HudAppearance);
+        Assert.Equal(PlayerHudAppearance.Blur, secondaryPlayerVm.HudAppearance);
+        Assert.True(secondaryPlayerVm.IsBlurHud);
         Assert.True(secondaryPlayerVm.IsHudAppearanceOverridden);
 
         secondaryPlayerVm.SetHudAppearanceOverride(null);
@@ -358,7 +408,8 @@ public sealed class PlayerHudAppearanceTests : IDisposable
     [Theory]
     [InlineData(PlayerHudAppearance.Tinted)]
     [InlineData(PlayerHudAppearance.Transparent)]
-    public async Task ExistingHudAutoHideAndControlsWorkIdenticallyInBothModes(PlayerHudAppearance mode)
+    [InlineData(PlayerHudAppearance.Blur)]
+    public async Task ExistingHudAutoHideAndControlsWorkIdenticallyInEveryAppearance(PlayerHudAppearance mode)
     {
         var settingsService = new ThemeSettingsService(_storagePathService, NullLogger<ThemeSettingsService>.Instance);
         await settingsService.LoadSettingsAsync();

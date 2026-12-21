@@ -6,6 +6,7 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:lvs="using:LibVLCSharp.Platforms.Windows"
     xmlns:vm="using:MovieTime.App.ViewModels"
+    xmlns:local="using:MovieTime.App.Views"
     mc:Ignorable="d"
     d:DataContext="{d:DesignInstance Type=vm:PlayerViewModel}"
     Background="#000000"
@@ -40,7 +41,9 @@
         <SolidColorBrush x:Key="HudTintedIconCircleBrush" Color="#42080A10" />
         <SolidColorBrush x:Key="HudTintedPlayBrush" Color="#5C0B0D16" />
         <SolidColorBrush x:Key="HudTintedPlayBorderBrush" Color="#2CFFFFFF" />
+        <SolidColorBrush x:Key="HudBlurBorderBrush" Color="#60FFFFFF" />
         <SolidColorBrush x:Key="HudTransparentBrush" Color="#00000000" />
+        <local:HudBackdropBlurBrush x:Key="HudBackdropBlurBrush" />
 
         <!-- Flyout Panel Glass Surface -->
         <LinearGradientBrush x:Key="LiquidGlassFlyoutSurfaceBrush" StartPoint="0,0" EndPoint="0,1">
@@ -546,8 +549,9 @@
                             <Button.Flyout>
                                 <MenuFlyout>
                                     <MenuFlyoutItem Text="Use global setting" Click="OnUseGlobalHudAppearanceClicked" />
+                                    <MenuFlyoutItem Text="Glass" Click="OnSetTransparentHudAppearanceClicked" />
                                     <MenuFlyoutItem Text="Tinted" Click="OnSetTintedHudAppearanceClicked" />
-                                    <MenuFlyoutItem Text="Liquid Glass" Click="OnSetTransparentHudAppearanceClicked" />
+                                    <MenuFlyoutItem Text="Blur" Click="OnSetBlurHudAppearanceClicked" />
                                 </MenuFlyout>
                             </Button.Flyout>
                             <Border x:Name="HudAppearanceButtonBorder"
@@ -567,6 +571,12 @@
                       Height="36"
                       VerticalAlignment="Center"
                       Background="Transparent">
+                    <Border x:Name="TimelineBlurSurface"
+                            Height="14"
+                            CornerRadius="7"
+                            Background="{StaticResource HudBackdropBlurBrush}"
+                            Visibility="Collapsed"
+                            IsHitTestVisible="False" />
                     <Slider x:Name="TimelineSlider"
                             Minimum="0"
                             Maximum="1"
@@ -722,6 +732,14 @@
                                    FontWeight="SemiBold"
                                    Foreground="#FFFFFF"
                                    VerticalAlignment="Center" />
+                        <Border x:Name="MinimalTimelineBlurSurface"
+                                Grid.Column="1"
+                                Margin="2,0"
+                                Height="10"
+                                CornerRadius="5"
+                                Background="{StaticResource HudBackdropBlurBrush}"
+                                Visibility="Collapsed"
+                                IsHitTestVisible="False" />
                         <Slider x:Name="MinimalTimelineSlider"
                                 Grid.Column="1"
                                 Minimum="0"
@@ -889,8 +907,9 @@
                                 <Button.Flyout>
                                     <MenuFlyout>
                                         <MenuFlyoutItem Text="Use global setting" Click="OnUseGlobalHudAppearanceClicked" />
+                                        <MenuFlyoutItem Text="Glass" Click="OnSetTransparentHudAppearanceClicked" />
                                         <MenuFlyoutItem Text="Tinted" Click="OnSetTintedHudAppearanceClicked" />
-                                        <MenuFlyoutItem Text="Liquid Glass" Click="OnSetTransparentHudAppearanceClicked" />
+                                        <MenuFlyoutItem Text="Blur" Click="OnSetBlurHudAppearanceClicked" />
                                     </MenuFlyout>
                                 </Button.Flyout>
                                 <FontIcon Glyph="&#xE713;" FontSize="13" Foreground="#FFFFFF" />
@@ -1057,6 +1076,7 @@
                                 Command="{x:Bind ViewModel.LoadExternalSubtitleCommand, Mode=OneWay}"
                                 Background="{StaticResource LiquidGlassSurfaceBrush}"
                                 BorderBrush="{StaticResource LiquidGlassBorderBrush}"
+                                Tag="HudSurface"
                                 BorderThickness="1"
                                 CornerRadius="8"
                                 Padding="12,6">
@@ -1085,16 +1105,16 @@
                                 </Grid.ColumnDefinitions>
                                 <Button Grid.Column="0" Content="Small" Click="OnSubtitleSizeSmallClicked"
                                         FontSize="10" Padding="0,4" Margin="1" HorizontalAlignment="Stretch" CornerRadius="6"
-                                        Background="{StaticResource LiquidGlassSurfaceBrush}" BorderThickness="0" Foreground="#E0E0E0" />
+                                        Background="{StaticResource LiquidGlassSurfaceBrush}" Tag="HudSurface" BorderThickness="0" Foreground="#E0E0E0" />
                                 <Button Grid.Column="1" Content="Medium" Click="OnSubtitleSizeMediumClicked"
                                         FontSize="10" Padding="0,4" Margin="1" HorizontalAlignment="Stretch" CornerRadius="6"
-                                        Background="{StaticResource LiquidGlassSurfaceBrush}" BorderThickness="0" Foreground="#E0E0E0" />
+                                        Background="{StaticResource LiquidGlassSurfaceBrush}" Tag="HudSurface" BorderThickness="0" Foreground="#E0E0E0" />
                                 <Button Grid.Column="2" Content="Large" Click="OnSubtitleSizeLargeClicked"
                                         FontSize="10" Padding="0,4" Margin="1" HorizontalAlignment="Stretch" CornerRadius="6"
-                                        Background="{StaticResource LiquidGlassSurfaceBrush}" BorderThickness="0" Foreground="#E0E0E0" />
+                                        Background="{StaticResource LiquidGlassSurfaceBrush}" Tag="HudSurface" BorderThickness="0" Foreground="#E0E0E0" />
                                 <Button Grid.Column="3" Content="XL" Click="OnSubtitleSizeExtraLargeClicked"
                                         FontSize="10" Padding="0,4" Margin="1" HorizontalAlignment="Stretch" CornerRadius="6"
-                                        Background="{StaticResource LiquidGlassSurfaceBrush}" BorderThickness="0" Foreground="#E0E0E0" />
+                                        Background="{StaticResource LiquidGlassSurfaceBrush}" Tag="HudSurface" BorderThickness="0" Foreground="#E0E0E0" />
                             </Grid>
                         </StackPanel>
 
@@ -1135,16 +1155,16 @@
                                 </Grid.ColumnDefinitions>
                                 <Button Grid.Column="0" Content="Off" Click="OnSubtitleOutlineOffClicked"
                                         FontSize="10" Padding="0,4" Margin="1" HorizontalAlignment="Stretch" CornerRadius="6"
-                                        Background="{StaticResource LiquidGlassSurfaceBrush}" BorderThickness="0" Foreground="#E0E0E0" />
+                                        Background="{StaticResource LiquidGlassSurfaceBrush}" Tag="HudSurface" BorderThickness="0" Foreground="#E0E0E0" />
                                 <Button Grid.Column="1" Content="Thin" Click="OnSubtitleOutlineThinClicked"
                                         FontSize="10" Padding="0,4" Margin="1" HorizontalAlignment="Stretch" CornerRadius="6"
-                                        Background="{StaticResource LiquidGlassSurfaceBrush}" BorderThickness="0" Foreground="#E0E0E0" />
+                                        Background="{StaticResource LiquidGlassSurfaceBrush}" Tag="HudSurface" BorderThickness="0" Foreground="#E0E0E0" />
                                 <Button Grid.Column="2" Content="Medium" Click="OnSubtitleOutlineMediumClicked"
                                         FontSize="10" Padding="0,4" Margin="1" HorizontalAlignment="Stretch" CornerRadius="6"
-                                        Background="{StaticResource LiquidGlassSurfaceBrush}" BorderThickness="0" Foreground="#E0E0E0" />
+                                        Background="{StaticResource LiquidGlassSurfaceBrush}" Tag="HudSurface" BorderThickness="0" Foreground="#E0E0E0" />
                                 <Button Grid.Column="3" Content="Thick" Click="OnSubtitleOutlineThickClicked"
                                         FontSize="10" Padding="0,4" Margin="1" HorizontalAlignment="Stretch" CornerRadius="6"
-                                        Background="{StaticResource LiquidGlassSurfaceBrush}" BorderThickness="0" Foreground="#E0E0E0" />
+                                        Background="{StaticResource LiquidGlassSurfaceBrush}" Tag="HudSurface" BorderThickness="0" Foreground="#E0E0E0" />
                             </Grid>
                         </StackPanel>
 
@@ -1159,13 +1179,13 @@
                                 </Grid.ColumnDefinitions>
                                 <Button Grid.Column="0" Content="Off" Click="OnSubtitleBgOffClicked"
                                         FontSize="10" Padding="0,4" Margin="1" HorizontalAlignment="Stretch" CornerRadius="6"
-                                        Background="{StaticResource LiquidGlassSurfaceBrush}" BorderThickness="0" Foreground="#E0E0E0" />
+                                        Background="{StaticResource LiquidGlassSurfaceBrush}" Tag="HudSurface" BorderThickness="0" Foreground="#E0E0E0" />
                                 <Button Grid.Column="1" Content="Subtle" Click="OnSubtitleBgSubtleClicked"
                                         FontSize="10" Padding="0,4" Margin="1" HorizontalAlignment="Stretch" CornerRadius="6"
-                                        Background="{StaticResource LiquidGlassSurfaceBrush}" BorderThickness="0" Foreground="#E0E0E0" />
+                                        Background="{StaticResource LiquidGlassSurfaceBrush}" Tag="HudSurface" BorderThickness="0" Foreground="#E0E0E0" />
                                 <Button Grid.Column="2" Content="Dark" Click="OnSubtitleBgDarkClicked"
                                         FontSize="10" Padding="0,4" Margin="1" HorizontalAlignment="Stretch" CornerRadius="6"
-                                        Background="{StaticResource LiquidGlassSurfaceBrush}" BorderThickness="0" Foreground="#E0E0E0" />
+                                        Background="{StaticResource LiquidGlassSurfaceBrush}" Tag="HudSurface" BorderThickness="0" Foreground="#E0E0E0" />
                             </Grid>
                         </StackPanel>
 
@@ -1263,6 +1283,7 @@
                                 Command="{x:Bind ViewModel.LoadExternalAudioCommand, Mode=OneWay}"
                                 Background="{StaticResource LiquidGlassSurfaceBrush}"
                                 BorderBrush="{StaticResource LiquidGlassBorderBrush}"
+                                Tag="HudSurface"
                                 BorderThickness="1"
                                 CornerRadius="8"
                                 Padding="12,6">
@@ -1291,13 +1312,13 @@
                             </Grid.ColumnDefinitions>
                             <Button Grid.Column="0" Content="- 100 ms" Click="OnAudioDelayMinusClicked"
                                     FontSize="11" Padding="0,6" Margin="2" HorizontalAlignment="Stretch" CornerRadius="6"
-                                    Background="{StaticResource LiquidGlassSurfaceBrush}" BorderThickness="0" Foreground="#E0E0E0" />
+                                    Background="{StaticResource LiquidGlassSurfaceBrush}" Tag="HudSurface" BorderThickness="0" Foreground="#E0E0E0" />
                             <Button Grid.Column="1" Content="+ 100 ms" Click="OnAudioDelayPlusClicked"
                                     FontSize="11" Padding="0,6" Margin="2" HorizontalAlignment="Stretch" CornerRadius="6"
-                                    Background="{StaticResource LiquidGlassSurfaceBrush}" BorderThickness="0" Foreground="#E0E0E0" />
+                                    Background="{StaticResource LiquidGlassSurfaceBrush}" Tag="HudSurface" BorderThickness="0" Foreground="#E0E0E0" />
                             <Button Grid.Column="2" Content="Reset (0ms)" Click="OnAudioDelayResetClicked"
                                     FontSize="11" Padding="0,6" Margin="2" HorizontalAlignment="Stretch" CornerRadius="6"
-                                    Background="{StaticResource LiquidGlassSurfaceBrush}" BorderThickness="0" Foreground="#A0A0A8" />
+                                    Background="{StaticResource LiquidGlassSurfaceBrush}" Tag="HudSurface" BorderThickness="0" Foreground="#A0A0A8" />
                         </Grid>
                     </StackPanel>
                 </StackPanel>

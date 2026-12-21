@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.3.0] - 2026-12-17 (River — Playback HUD Blur Appearance, Stable)
+
+Adds an optional native-compositor Blur appearance for River's existing player HUD. Glass and Tinted appearances, the Tinted default, HUD layouts and geometry, playback behavior, installer identity and update channels are preserved. The old `Transparent` enum value and serialized `"Transparent"` preference continue to select the Glass appearance.
+
+### Added
+- **Blur HUD Appearance**: Added Blur alongside Glass and Tinted in Settings and the per-window appearance menu. WinUI `XamlCompositionBrushBase` uses a Windows `CompositionBackdropBrush` and Win2D Gaussian blur with a restrained dark tint across Classic and Minimal controls, timelines, volume controls, track menus and contextual overlays. Brush resources are created when connected and disposed when disconnected; unsupported composition paths use a solid tinted fallback.
+- **Live and Persistent Selection**: Blur applies immediately to Settings and open playback windows, follows existing per-window override rules, and persists in `theme_settings.json` across restarts.
+
+### Verification
+- Added focused tests for all six HUD layout/appearance combinations, Blur persistence and live switching, secondary-window overrides, legacy `Transparent` serialization, the three-option selector, backdrop brush construction and disposal, and the tinted fallback.
+- Windows x64 builds, full tests and installer verification are run by the main-branch CI workflow before Stable release publication.
+
+### Known Limitations
+- `CompositionBackdropBrush` only blurs pixels available to the Windows compositor. LibVLC's native video surface may not be included on some rendering paths; the surface then appears as a dark tint rather than a blurred video. Native Windows visual verification of the video backdrop and GPU/rendering cost was not available for this release.
+
+---
+
 ## [2.1.1] - 2026-12-16 (River — Stable Bug Fix Release)
 
 Focused bug-fix release. Local library registration, SQLite data, playback controls, audio/subtitle selection, keyboard shortcuts, online streaming, explicit downloads, update channels and installer identity, paths and in-place upgrade behaviour are preserved.

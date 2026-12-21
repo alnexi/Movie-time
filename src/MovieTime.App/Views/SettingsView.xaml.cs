@@ -1,6 +1,7 @@
 using System;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Hosting;
 using MovieTime.App.ViewModels;
 
 namespace MovieTime.App.Views;
@@ -29,6 +30,10 @@ public sealed partial class SettingsView : UserControl
     public SettingsView()
     {
         this.InitializeComponent();
+        if (this.Resources["HudBackdropBlurBrush"] is HudBackdropBlurBrush blurBrush)
+        {
+            blurBrush.Compositor = ElementCompositionPreview.GetElementVisual(this).Compositor;
+        }
         this.Loaded += OnLoaded;
     }
 

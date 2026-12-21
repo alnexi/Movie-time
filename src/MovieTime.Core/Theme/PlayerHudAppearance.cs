@@ -15,9 +15,14 @@ public enum PlayerHudAppearance
     Tinted = 0,
 
     /// <summary>
-    /// River's translucent Liquid Glass surface, shared by the Classic and Minimal HUD layouts.
+    /// River's original translucent Glass surface. The Transparent value is retained for saved-setting compatibility.
     /// </summary>
-    Transparent = 1
+    Transparent = 1,
+
+    /// <summary>
+    /// Native compositor backdrop blur, shared by the Classic and Minimal HUD layouts.
+    /// </summary>
+    Blur = 2
 }
 
 /// <summary>
@@ -118,7 +123,13 @@ public static class PlayerHudAppearanceHelper
             return Default;
         }
 
-        if (Enum.TryParse<PlayerHudAppearance>(rawValue.Trim(), ignoreCase: true, out var parsed) &&
+        var normalized = rawValue.Trim();
+        if (string.Equals(normalized, "Glass", StringComparison.OrdinalIgnoreCase))
+        {
+            return PlayerHudAppearance.Transparent;
+        }
+
+        if (Enum.TryParse<PlayerHudAppearance>(normalized, ignoreCase: true, out var parsed) &&
             Enum.IsDefined(typeof(PlayerHudAppearance), parsed))
         {
             return parsed;

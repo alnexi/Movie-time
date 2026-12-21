@@ -428,7 +428,9 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
             if (SetProperty(ref _hudAppearance, sanitized))
             {
                 OnPropertyChanged(nameof(IsTransparentHud));
+                OnPropertyChanged(nameof(IsGlassHud));
                 OnPropertyChanged(nameof(IsTintedHud));
+                OnPropertyChanged(nameof(IsBlurHud));
             }
         }
     }
@@ -459,7 +461,9 @@ public sealed class PlayerViewModel : ObservableObject, IDisposable
     }
 
     public bool IsTransparentHud => _hudAppearance == PlayerHudAppearance.Transparent;
+    public bool IsGlassHud => _hudAppearance == PlayerHudAppearance.Transparent;
     public bool IsTintedHud => _hudAppearance == PlayerHudAppearance.Tinted;
+    public bool IsBlurHud => _hudAppearance == PlayerHudAppearance.Blur;
 
     /// <summary>
     /// Layout style for this window's HUD. Independent from <see cref="HudAppearance"/>, and shared by every
